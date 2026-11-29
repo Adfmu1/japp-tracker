@@ -4,6 +4,23 @@
   <h2>My applications</h2>
   <p><a href="{{ url_for('applications.create') }}">Add application</a></p>
 
+  <form method="get" action="{{ url_for('applications.index') }}">
+    <label for="application-search">Search applications</label>
+    <input
+      id="application-search"
+      type="search"
+      name="q"
+      value="{{ search }}"
+    >
+    {% if selected_stage %}
+      <input type="hidden" name="stage" value="{{ selected_stage }}">
+    {% endif %}
+    <button type="submit">Apply</button>
+    {% if search_active %}
+      <a href="{{ url_for('applications.index', stage=selected_stage) if selected_stage else url_for('applications.index') }}">Clear search</a>
+    {% endif %}
+  </form>
+
   {% if stages %}
     <form method="get" action="{{ url_for('applications.index') }}">
       <label for="stage">Stage</label>
@@ -13,17 +30,28 @@
           <option value="{{ stage }}"{% if stage == selected_stage %} selected{% endif %}>{{ stage }}</option>
         {% endfor %}
       </select>
+      {% if search %}
+        <input type="hidden" name="q" value="{{ search }}">
+      {% endif %}
       <button type="submit">Apply</button>
       {% if selected_stage %}
-        <a href="{{ url_for('applications.index') }}">Clear stage filter</a>
+        <a href="{{ url_for('applications.index', q=search) if search else url_for('applications.index') }}">Clear stage filter</a>
       {% endif %}
     </form>
+  {% endif %}
+
+  {% if search_active %}
+    <p>{{ result_count }} application{% if result_count != 1 %}s{% endif %} found</p>
   {% endif %}
 
   {% for application in applications %}
     {% include "_job-application.html" %}
   {% else %}
-    {% if selected_stage %}
+    {% if search_active and selected_stage %}
+      <p>No applications match your search and stage.</p>
+    {% elif search_active %}
+      <p>No applications match your search. <a href="{{ url_for('applications.index') }}">Clear search</a></p>
+    {% elif selected_stage %}
       <p>No applications match this stage.</p>
       <p><a href="{{ url_for('applications.index') }}">Clear stage filter</a></p>
     {% else %}

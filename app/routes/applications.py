@@ -23,25 +23,43 @@ bp = Blueprint("applications", __name__)
 @bp.get("/applications")
 @login_required
 def index() -> str:
+    search = request.args.get("q", "")
+    selected_stage = request.args.get("stage", "")
     owned_applications = (
         db.session.execute(db.select(JobApplication).filter_by(user_id=current_user.id))
         .scalars()
         .all()
     )
     stages = sorted({application.stage for application in owned_applications})
-    selected_stage = request.args.get("stage", "")
-    applications = [
-        application
-        for application in owned_applications
-        if not selected_stage or application.stage == selected_stage
-    ]
-    applications.sort(key=lambda application: application.created_at, reverse=True)
+
+    query = db.select(JobApplication).filter_by(user_id=current_user.id)
+    if search:
+        escaped_search = search.strip().replace("%", r"\%").replace("_", r"\_")
+        search_pattern = f"%{escaped_search}%"
+        query = query.filter(
+            db.or_(
+                JobApplication.name.ilike(search_pattern, escape="\\"),
+                JobApplication.company.ilike(search_pattern, escape="\\"),
+                JobApplication.description.ilike(search_pattern, escape="\\"),
+            )
+        )
+    if selected_stage:
+        query = query.filter_by(stage=selected_stage)
+
+    applications = (
+        db.session.execute(query.order_by(JobApplication.created_at.desc()))
+        .scalars()
+        .all()
+    )
 
     return render_template(
         "applications.html",
         applications=applications,
         stages=stages,
         selected_stage=selected_stage,
+        search=search,
+        search_active=bool(search),
+        result_count=len(applications),
         delete_form=DeleteApplicationForm(),
     )
 
