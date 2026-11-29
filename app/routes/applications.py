@@ -25,6 +25,13 @@ bp = Blueprint("applications", __name__)
 def index() -> str:
     search = request.args.get("q", "")
     selected_stage = request.args.get("stage", "")
+    salary_min, minimum_error = _salary_filter("salary_min", "minimum")
+    salary_max, maximum_error = _salary_filter("salary_max", "maximum")
+    salary_error = minimum_error or maximum_error
+    if salary_min is not None and salary_max is not None and salary_min > salary_max:
+        salary_min = salary_max = None
+        salary_error = "Minimum salary cannot exceed maximum salary."
+
     owned_applications = (
         db.session.execute(db.select(JobApplication).filter_by(user_id=current_user.id))
         .scalars()
@@ -45,6 +52,21 @@ def index() -> str:
         )
     if selected_stage:
         query = query.filter_by(stage=selected_stage)
+    if salary_min is not None or salary_max is not None:
+        query = query.filter(
+            (JobApplication.salary_min.is_not(None))
+            | (JobApplication.salary_max.is_not(None))
+        )
+        if salary_min is not None:
+            query = query.filter(
+                (JobApplication.salary_max.is_(None))
+                | (JobApplication.salary_max >= salary_min)
+            )
+        if salary_max is not None:
+            query = query.filter(
+                (JobApplication.salary_min.is_(None))
+                | (JobApplication.salary_min <= salary_max)
+            )
 
     applications = (
         db.session.execute(query.order_by(JobApplication.created_at.desc()))
@@ -61,7 +83,25 @@ def index() -> str:
         search_active=bool(search),
         result_count=len(applications),
         delete_form=DeleteApplicationForm(),
+        salary_min=salary_min,
+        salary_max=salary_max,
+        salary_min_input=request.args.get("salary_min", ""),
+        salary_max_input=request.args.get("salary_max", ""),
+        salary_error=salary_error,
     )
+
+
+def _salary_filter(parameter: str, label: str) -> tuple[int | None, str | None]:
+    value = request.args.get(parameter, "")
+    if not value:
+        return None, None
+    try:
+        parsed = int(value)
+    except ValueError:
+        return None, f"Enter a valid {label} salary."
+    if parsed < 0:
+        return None, f"Enter a valid {label} salary."
+    return parsed, None
 
 
 @bp.route("/applications/new", methods=["GET", "POST"])

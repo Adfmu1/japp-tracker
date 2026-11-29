@@ -105,6 +105,98 @@ def test_applications_unknown_stage_has_empty_state_and_clear_filter(client):
     assert "No applications yet." not in response.text
 
 
+@pytest.mark.parametrize(
+    ("salary_min", "salary_max", "query", "expected"),
+    [
+        (100000, 120000, "?salary_min=120000", True),
+        (100000, 120000, "?salary_min=120001", False),
+        (100000, 120000, "?salary_max=100000", True),
+        (100000, 120000, "?salary_max=99999", False),
+        (None, 120000, "?salary_min=110000", True),
+        (100000, None, "?salary_max=110000", True),
+        (None, None, "?salary_min=0", False),
+    ],
+)
+def test_salary_filter_returns_overlapping_applications(
+    client, salary_min, salary_max, query, expected
+):
+    user_id, application_id = create_application(client)
+    with client.application.app_context():
+        application = db.session.get(JobApplication, application_id)
+        application.salary_min = salary_min
+        application.salary_max = salary_max
+        application.name = f"Salary case {salary_min} {salary_max}"
+        db.session.commit()
+    login(client, user_id)
+
+    response = client.get(f"/applications{query}")
+
+    assert response.status_code == 200
+    assert (f"Salary case {salary_min} {salary_max}" in response.text) is expected
+
+
+def test_malformed_salary_filter_keeps_other_valid_salary_filter(client):
+    user_id, application_id = create_application(client)
+    with client.application.app_context():
+        application = db.session.get(JobApplication, application_id)
+        application.salary_min = 100000
+        application.salary_max = 120000
+        db.session.commit()
+    login(client, user_id)
+
+    response = client.get("/applications?salary_min=not-a-number&salary_max=110000")
+
+    assert response.status_code == 200
+    assert "Developer" in response.text
+    assert "Enter a valid minimum salary." in response.text
+
+
+def test_reversed_salary_filter_is_ignored_and_reports_validation(client):
+    user_id, matching_id = create_application(client)
+    with client.application.app_context():
+        matching = db.session.get(JobApplication, matching_id)
+        matching.name = "Platform Engineer"
+        matching.salary_min = 100000
+        matching.salary_max = 130000
+        db.session.commit()
+        _, other_id = create_application(client, owner_id=user_id)
+        other = db.session.get(JobApplication, other_id)
+        other.name = "Designer"
+        other.salary_min = 100000
+        other.salary_max = 130000
+        db.session.commit()
+    login(client, user_id)
+
+    response = client.get("/applications?salary_min=140000&salary_max=120000")
+
+    assert response.status_code == 200
+    assert "Platform Engineer" in response.text
+    assert "Designer" in response.text
+    assert "Minimum salary cannot exceed maximum salary." in response.text
+
+
+def test_salary_filter_never_returns_another_users_applications(client):
+    user_id, own_id = create_application(client)
+    other_user_id, other_id = create_application(client)
+    with client.application.app_context():
+        own = db.session.get(JobApplication, own_id)
+        own.salary_min = 90000
+        own.salary_max = 120000
+        other = db.session.get(JobApplication, other_id)
+        other.user_id = other_user_id
+        other.salary_min = 90000
+        other.salary_max = 120000
+        other.name = "Private role"
+        db.session.commit()
+    login(client, user_id)
+
+    response = client.get("/applications?salary_min=100000")
+
+    assert response.status_code == 200
+    assert "Developer" in response.text
+    assert "Private role" not in response.text
+
+
 def test_edit_updates_owned_application(client):
     user_id, application_id = create_application(client)
     login(client, user_id)

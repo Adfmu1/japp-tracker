@@ -6,42 +6,28 @@
 
   <form method="get" action="{{ url_for('applications.index') }}">
     <label for="application-search">Search applications</label>
-    <input
-      id="application-search"
-      type="search"
-      name="q"
-      value="{{ search }}"
-    >
-    {% if selected_stage %}
-      <input type="hidden" name="stage" value="{{ selected_stage }}">
-    {% endif %}
-    <button type="submit">Apply</button>
-    {% if search_active %}
-      <a href="{{ url_for('applications.index', stage=selected_stage) if selected_stage else url_for('applications.index') }}">Clear search</a>
-    {% endif %}
+    <input id="application-search" type="search" name="q" value="{{ search }}">
+    <label for="stage">Stage</label>
+    <select id="stage" name="stage">
+      <option value="">All stages</option>
+      {% for stage in stages %}
+        <option value="{{ stage }}"{% if stage == selected_stage %} selected{% endif %}>{{ stage }}</option>
+      {% endfor %}
+    </select>
+    <label for="salary_min">Minimum salary</label>
+    <input id="salary_min" name="salary_min" type="number" min="0" value="{{ salary_min_input }}">
+    <label for="salary_max">Maximum salary</label>
+    <input id="salary_max" name="salary_max" type="number" min="0" value="{{ salary_max_input }}">
+    <button type="submit">Apply filters</button>
+    <a href="{{ url_for('applications.index') }}">Clear filters</a>
   </form>
-
-  {% if stages %}
-    <form method="get" action="{{ url_for('applications.index') }}">
-      <label for="stage">Stage</label>
-      <select id="stage" name="stage">
-        <option value="">All stages</option>
-        {% for stage in stages %}
-          <option value="{{ stage }}"{% if stage == selected_stage %} selected{% endif %}>{{ stage }}</option>
-        {% endfor %}
-      </select>
-      {% if search %}
-        <input type="hidden" name="q" value="{{ search }}">
-      {% endif %}
-      <button type="submit">Apply</button>
-      {% if selected_stage %}
-        <a href="{{ url_for('applications.index', q=search) if search else url_for('applications.index') }}">Clear stage filter</a>
-      {% endif %}
-    </form>
+  {% if salary_error %}
+    <p role="alert">{{ salary_error }}</p>
   {% endif %}
-
   {% if search_active %}
     <p>{{ result_count }} application{% if result_count != 1 %}s{% endif %} found</p>
+  {% else %}
+    <p>{{ result_count }} matching applications</p>
   {% endif %}
 
   {% for application in applications %}
@@ -54,6 +40,8 @@
     {% elif selected_stage %}
       <p>No applications match this stage.</p>
       <p><a href="{{ url_for('applications.index') }}">Clear stage filter</a></p>
+    {% elif salary_min_input or salary_max_input %}
+      <p>No applications match these filters.</p>
     {% else %}
       <p>No applications yet.</p>
     {% endif %}
