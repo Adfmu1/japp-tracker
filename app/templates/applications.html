@@ -2,7 +2,7 @@
 
 {% block content %}
   <h2>My applications</h2>
-  <p><a href="{{ url_for('applications.create') }}">Add application</a></p>
+  <p><a href="{{ url_for('applications.create', **filter_query.to_dict()) }}">Add application</a></p>
 
   <form method="get" action="{{ url_for('applications.index') }}">
     <label for="application-search">Search applications</label>
@@ -24,24 +24,18 @@
   {% if salary_error %}
     <p role="alert">{{ salary_error }}</p>
   {% endif %}
-  {% if search_active %}
+  {% if search_active and not selected_stage and not salary_min_input and not salary_max_input %}
     <p>{{ result_count }} application{% if result_count != 1 %}s{% endif %} found</p>
   {% else %}
-    <p>{{ result_count }} matching applications</p>
+    <p>{{ result_count }} matching application{% if result_count != 1 %}s{% endif %}</p>
   {% endif %}
 
   {% for application in applications %}
     {% include "_job-application.html" %}
   {% else %}
-    {% if search_active and selected_stage %}
-      <p>No applications match your search and stage.</p>
-    {% elif search_active %}
-      <p>No applications match your search. <a href="{{ url_for('applications.index') }}">Clear search</a></p>
-    {% elif selected_stage %}
-      <p>No applications match this stage.</p>
-      <p><a href="{{ url_for('applications.index') }}">Clear stage filter</a></p>
-    {% elif salary_min_input or salary_max_input %}
+    {% if search_active or selected_stage or salary_min_input or salary_max_input %}
       <p>No applications match these filters.</p>
+      <p><a href="{{ url_for('applications.index') }}">Clear filters</a></p>
     {% else %}
       <p>No applications yet.</p>
     {% endif %}
