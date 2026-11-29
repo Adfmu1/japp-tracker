@@ -8,6 +8,7 @@ from flask import (
     flash,
     redirect,
     render_template,
+    request,
     url_for,
 )
 from flask_login import current_user, login_required
@@ -22,18 +23,25 @@ bp = Blueprint("applications", __name__)
 @bp.get("/applications")
 @login_required
 def index() -> str:
-    applications = (
-        db.session.execute(
-            db.select(JobApplication)
-            .filter_by(user_id=current_user.id)
-            .order_by(JobApplication.created_at.desc())
-        )
+    owned_applications = (
+        db.session.execute(db.select(JobApplication).filter_by(user_id=current_user.id))
         .scalars()
         .all()
     )
+    stages = sorted({application.stage for application in owned_applications})
+    selected_stage = request.args.get("stage", "")
+    applications = [
+        application
+        for application in owned_applications
+        if not selected_stage or application.stage == selected_stage
+    ]
+    applications.sort(key=lambda application: application.created_at, reverse=True)
+
     return render_template(
         "applications.html",
         applications=applications,
+        stages=stages,
+        selected_stage=selected_stage,
         delete_form=DeleteApplicationForm(),
     )
 

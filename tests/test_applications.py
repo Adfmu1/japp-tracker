@@ -25,7 +25,7 @@ def client():
         db.drop_all()
 
 
-def create_application(client, *, owner_id=None):
+def create_application(client, *, owner_id=None, stage="0. Draft"):
     with client.application.app_context():
         owner = db.session.get(User, owner_id) if owner_id else None
         if owner is None:
@@ -43,7 +43,7 @@ def create_application(client, *, owner_id=None):
             name="Developer",
             company="Example",
             description="Build things",
-            stage="0. Draft",
+            stage=stage,
         )
         db.session.add(application)
         db.session.commit()
@@ -64,6 +64,37 @@ def test_applications_include_edit_link(client):
 
     assert response.status_code == 200
     assert f"/applications/{application_id}/edit" in response.text
+
+
+def test_applications_stage_filter_lists_and_filters_owned_stages(client):
+    user_id, draft_id = create_application(client, stage="0. Draft")
+    _, applied_id = create_application(client, owner_id=user_id, stage="1. Applied")
+    other_user_id, _ = create_application(client, stage="2. Interview")
+    login(client, user_id)
+
+    response = client.get("/applications?stage=1.%20Applied")
+
+    assert response.status_code == 200
+    assert f"/applications/{draft_id}/edit" not in response.text
+    assert f"/applications/{applied_id}/edit" in response.text
+    assert "0. Draft" in response.text
+    assert "1. Applied" in response.text
+    assert "2. Interview" not in response.text
+    assert 'name="stage"' in response.text
+    assert 'value="1. Applied" selected' in response.text
+    assert f"user_id={other_user_id}" not in response.text
+
+
+def test_applications_unknown_stage_has_empty_state_and_clear_filter(client):
+    user_id, _ = create_application(client)
+    login(client, user_id)
+
+    response = client.get("/applications?stage=Never%20used")
+
+    assert response.status_code == 200
+    assert "No applications match this stage." in response.text
+    assert 'href="/applications"' in response.text
+    assert "No applications yet." not in response.text
 
 
 def test_edit_updates_owned_application(client):
