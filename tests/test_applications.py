@@ -25,7 +25,14 @@ def client():
         db.drop_all()
 
 
-def create_application(client, *, owner_id=None):
+def create_application(
+    client,
+    *,
+    owner_id=None,
+    name="Developer",
+    company="Example",
+    description="Build things",
+):
     with client.application.app_context():
         owner = db.session.get(User, owner_id) if owner_id else None
         if owner is None:
@@ -40,9 +47,9 @@ def create_application(client, *, owner_id=None):
         application = JobApplication(
             id=uuid.uuid4(),
             user_id=owner.id,
-            name="Developer",
-            company="Example",
-            description="Build things",
+            name=name,
+            company=company,
+            description=description,
             stage="0. Draft",
         )
         db.session.add(application)
@@ -143,3 +150,69 @@ def test_delete_rejects_application_owned_by_another_user(client):
     with client.application.app_context():
         application = db.session.get(JobApplication, application_id)
         assert application.user_id == owner_id
+
+
+def test_search_matches_case_insensitive_partial_text_in_all_fields(client):
+    user_id, _ = create_application(
+        client,
+        name="Principal Engineer",
+        company="Acme Systems",
+        description="Build distributed tools",
+    )
+    login(client, user_id)
+
+    for query in ("ncipal eng", "ACME sys", "DISTRIBUTED"):
+        response = client.get("/applications", query_string={"q": query})
+        assert response.status_code == 200
+        assert "Principal Engineer" in response.text
+        assert 'name="q"' in response.text
+        assert query in response.text
+
+
+def test_search_shows_result_count_and_clear_action(client):
+    user_id, _ = create_application(client)
+    create_application(client, name="Designer", company="Studio")
+    login(client, user_id)
+
+    response = client.get("/applications", query_string={"q": "develop"})
+
+    assert response.status_code == 200
+    assert "1 application found" in response.text
+    assert 'href="/applications"' in response.text
+    assert "Developer" in response.text
+    assert "Designer" not in response.text
+
+
+def test_search_no_matches_has_distinct_message_and_clear_action(client):
+    user_id, _ = create_application(client)
+    login(client, user_id)
+
+    response = client.get("/applications", query_string={"q": "missing"})
+
+    assert response.status_code == 200
+    assert "No applications match your search." in response.text
+    assert "No applications yet." not in response.text
+    assert 'href="/applications"' in response.text
+
+
+def test_search_only_returns_signed_in_users_applications(client):
+    user_id, _ = create_application(client, name="Private Engineer")
+    create_application(client, name="Private Engineer")
+    login(client, user_id)
+
+    response = client.get("/applications", query_string={"q": "private"})
+
+    assert response.status_code == 200
+    assert response.text.count("Private Engineer") == 1
+
+
+def test_search_treats_sql_wildcard_characters_as_literal_text(client):
+    user_id, _ = create_application(client, name="100% Remote")
+    create_application(client, name="1000 Remote")
+    login(client, user_id)
+
+    response = client.get("/applications", query_string={"q": "%"})
+
+    assert response.status_code == 200
+    assert "100% Remote" in response.text
+    assert "1000 Remote" not in response.text

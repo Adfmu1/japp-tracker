@@ -4,9 +4,29 @@
   <h2>My applications</h2>
   <p><a href="{{ url_for('applications.create') }}">Add application</a></p>
 
+  <form method="get" action="{{ url_for('applications.index') }}">
+    <label for="application-search">Search applications</label>
+    <input
+      id="application-search"
+      type="search"
+      name="q"
+      value="{{ search }}"
+    >
+    <button type="submit">Apply</button>
+    <a href="{{ url_for('applications.index') }}">Clear</a>
+  </form>
+
+  {% if search_active %}
+    <p>{{ result_count }} application{% if result_count != 1 %}s{% endif %} found</p>
+  {% endif %}
+
   {% for application in applications %}
     {% include "_job-application.html" %}
   {% else %}
-    <p>No applications yet.</p>
+    {% if search_active %}
+      <p>No applications match your search. <a href="{{ url_for('applications.index') }}">Clear search</a></p>
+    {% else %}
+      <p>No applications yet.</p>
+    {% endif %}
   {% endfor %}
 {% endblock %}

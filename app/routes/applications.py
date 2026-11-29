@@ -8,6 +8,7 @@ from flask import (
     flash,
     redirect,
     render_template,
+    request,
     url_for,
 )
 from flask_login import current_user, login_required
@@ -22,18 +23,28 @@ bp = Blueprint("applications", __name__)
 @bp.get("/applications")
 @login_required
 def index() -> str:
-    applications = (
-        db.session.execute(
-            db.select(JobApplication)
-            .filter_by(user_id=current_user.id)
-            .order_by(JobApplication.created_at.desc())
+    search = request.args.get("q", "")
+    query = db.select(JobApplication).filter_by(user_id=current_user.id)
+    if search:
+        search_pattern = f"%{search.strip().replace('%', r'\%').replace('_', r'\_')}%"
+        query = query.filter(
+            db.or_(
+                JobApplication.name.ilike(search_pattern, escape="\\"),
+                JobApplication.company.ilike(search_pattern, escape="\\"),
+                JobApplication.description.ilike(search_pattern, escape="\\"),
+            )
         )
+    applications = (
+        db.session.execute(query.order_by(JobApplication.created_at.desc()))
         .scalars()
         .all()
     )
     return render_template(
         "applications.html",
         applications=applications,
+        search=search,
+        search_active=bool(search),
+        result_count=len(applications),
         delete_form=DeleteApplicationForm(),
     )
 
