@@ -4,9 +4,30 @@
   <h2>My applications</h2>
   <p><a href="{{ url_for('applications.create') }}">Add application</a></p>
 
+  {% if stages %}
+    <form method="get" action="{{ url_for('applications.index') }}">
+      <label for="stage">Stage</label>
+      <select id="stage" name="stage">
+        <option value="">All stages</option>
+        {% for stage in stages %}
+          <option value="{{ stage }}"{% if stage == selected_stage %} selected{% endif %}>{{ stage }}</option>
+        {% endfor %}
+      </select>
+      <button type="submit">Apply</button>
+      {% if selected_stage %}
+        <a href="{{ url_for('applications.index') }}">Clear stage filter</a>
+      {% endif %}
+    </form>
+  {% endif %}
+
   {% for application in applications %}
     {% include "_job-application.html" %}
   {% else %}
-    <p>No applications yet.</p>
+    {% if selected_stage %}
+      <p>No applications match this stage.</p>
+      <p><a href="{{ url_for('applications.index') }}">Clear stage filter</a></p>
+    {% else %}
+      <p>No applications yet.</p>
+    {% endif %}
   {% endfor %}
 {% endblock %}
