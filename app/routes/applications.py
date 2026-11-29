@@ -13,11 +13,13 @@ from flask import (
 )
 from flask_login import current_user, login_required
 from sqlalchemy.exc import IntegrityError
+from werkzeug.datastructures import MultiDict
 
 from ..forms import DeleteApplicationForm, JobApplicationForm
 from ..models import JobApplication, db
 
 bp = Blueprint("applications", __name__)
+FILTER_PARAMETERS = ("q", "stage", "salary_min", "salary_max")
 
 
 @bp.get("/applications")
@@ -88,6 +90,7 @@ def index() -> str:
         salary_min_input=request.args.get("salary_min", ""),
         salary_max_input=request.args.get("salary_max", ""),
         salary_error=salary_error,
+        filter_query=_filter_query(),
     )
 
 
@@ -102,6 +105,18 @@ def _salary_filter(parameter: str, label: str) -> tuple[int | None, str | None]:
     if parsed < 0:
         return None, f"Enter a valid {label} salary."
     return parsed, None
+
+
+def _filter_query() -> MultiDict:
+    return MultiDict(
+        (parameter, value)
+        for parameter in FILTER_PARAMETERS
+        for value in request.args.getlist(parameter)
+    )
+
+
+def _applications_url() -> str:
+    return url_for("applications.index", **_filter_query().to_dict())
 
 
 @bp.route("/applications/new", methods=["GET", "POST"])
@@ -130,12 +145,13 @@ def create() -> str | Response:
             flash("Could not save the application. Please try again.", "error")
         else:
             flash("Application added.", "success")
-            return redirect(url_for("applications.index"))
+            return redirect(_applications_url())
 
     return render_template(
         "application_form.html",
         form=form,
         is_edit=False,
+        filter_query=_filter_query(),
     )
 
 
@@ -176,12 +192,13 @@ def edit(application_id: uuid.UUID) -> str | Response:
             flash("Could not save the application. Please try again.", "error")
         else:
             flash("Application updated.", "success")
-            return redirect(url_for("applications.index"))
+            return redirect(_applications_url())
 
     return render_template(
         "application_form.html",
         form=form,
         is_edit=True,
+        filter_query=_filter_query(),
     )
 
 

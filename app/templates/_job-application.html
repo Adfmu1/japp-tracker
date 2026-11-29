@@ -15,7 +15,7 @@
   <p>Created: {{ application.created_at.strftime("%Y-%m-%d %H:%M") }}</p>
   <p>Updated: {{ application.updated_at.strftime("%Y-%m-%d %H:%M") }}</p>
   <p>
-    <a href="{{ url_for('applications.edit', application_id=application.id) }}">
+    <a href="{{ url_for('applications.edit', application_id=application.id, **filter_query.to_dict()) }}">
       Edit
     </a>
   </p>

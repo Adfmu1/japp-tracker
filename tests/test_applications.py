@@ -100,7 +100,7 @@ def test_applications_unknown_stage_has_empty_state_and_clear_filter(client):
     response = client.get("/applications?stage=Never%20used")
 
     assert response.status_code == 200
-    assert "No applications match this stage." in response.text
+    assert "No applications match these filters." in response.text
     assert 'href="/applications"' in response.text
     assert "No applications yet." not in response.text
 
@@ -314,9 +314,113 @@ def test_search_no_matches_has_distinct_message_and_clear_action(client):
     response = client.get("/applications", query_string={"q": "missing"})
 
     assert response.status_code == 200
-    assert "No applications match your search." in response.text
+    assert "No applications match these filters." in response.text
     assert "No applications yet." not in response.text
     assert 'href="/applications"' in response.text
+
+
+def test_combined_filters_narrow_applications_with_and_semantics(client):
+    user_id, match_id = create_application(
+        client, name="Platform Engineer", company="Acme", stage="1. Applied"
+    )
+    with client.application.app_context():
+        matching = db.session.get(JobApplication, match_id)
+        matching.salary_min = 100000
+        matching.salary_max = 120000
+        db.session.commit()
+    create_application(client, name="Platform Engineer", stage="0. Draft")
+    create_application(client, name="Designer", stage="1. Applied")
+    login(client, user_id)
+
+    response = client.get(
+        "/applications?q=platform&stage=1.%20Applied&salary_min=90000&salary_max=130000"
+    )
+
+    assert response.status_code == 200
+    assert f"/applications/{match_id}/edit" in response.text
+    assert "1 matching application" in response.text
+    assert 'value="platform"' in response.text
+    assert 'value="90000"' in response.text
+    assert 'value="130000"' in response.text
+    assert (
+        'href="/applications/new?q=platform&amp;stage=1.+Applied&amp;salary_min=90000&amp;salary_max=130000"'
+        in response.text
+    )
+    assert (
+        f'href="/applications/{match_id}/edit?q=platform&amp;stage=1.+Applied&amp;salary_min=90000&amp;salary_max=130000"'
+        in response.text
+    )
+
+
+def test_clear_filters_removes_every_filter_parameter(client):
+    user_id, _ = create_application(client)
+    login(client, user_id)
+
+    response = client.get(
+        "/applications?q=missing&stage=Never&salary_min=90000&salary_max=120000"
+    )
+
+    assert response.status_code == 200
+    assert 'href="/applications"' in response.text
+
+
+def test_salary_only_zero_result_is_distinct_and_has_clear_filters_action(client):
+    user_id, _ = create_application(client)
+    login(client, user_id)
+
+    response = client.get("/applications?salary_min=90000")
+
+    assert response.status_code == 200
+    assert "No applications match these filters." in response.text
+    assert "No applications yet." not in response.text
+    assert 'href="/applications"' in response.text
+
+
+def test_successful_create_preserves_list_query_context(client, monkeypatch):
+    user_id, _ = create_application(client)
+    login(client, user_id)
+    monkeypatch.setattr(db.session, "commit", lambda: None)
+
+    response = client.post(
+        "/applications/new?q=platform&stage=1.%20Applied&salary_min=90000&salary_max=130000",
+        data={
+            "name": "Platform Engineer",
+            "company": "Acme",
+            "description": "Build platforms",
+            "salary_min": "90000",
+            "salary_max": "130000",
+            "stage": "1. Applied",
+        },
+        follow_redirects=False,
+    )
+
+    # SQLite doesn't implement the model's PostgreSQL UUID server default.
+    assert response.status_code == 302
+    assert response.headers["Location"] == (
+        "/applications?q=platform&stage=1.+Applied&salary_min=90000&salary_max=130000"
+    )
+
+
+def test_successful_edit_preserves_list_query_context(client):
+    user_id, application_id = create_application(client)
+    login(client, user_id)
+
+    response = client.post(
+        f"/applications/{application_id}/edit?q=platform&stage=1.%20Applied&salary_min=90000&salary_max=130000",
+        data={
+            "name": "Platform Engineer",
+            "company": "Acme",
+            "description": "Build platforms",
+            "salary_min": "90000",
+            "salary_max": "130000",
+            "stage": "1. Applied",
+        },
+    )
+
+    assert response.status_code == 302
+    assert response.headers["Location"] == (
+        "/applications?q=platform&stage=1.+Applied&salary_min=90000&salary_max=130000"
+    )
 
 
 def test_search_only_returns_signed_in_users_applications(client):
