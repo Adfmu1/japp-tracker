@@ -65,4 +65,20 @@
       <a class="button button-quiet" href="{{ url_for('applications.index', **filter_query.to_dict()) }}">Cancel</a>
     </div>
   </form>
+
+  {% if is_edit %}
+    <section class="panel danger-panel panel-spacious max-w-3xl mt-6" aria-labelledby="delete-application-heading">
+      <p class="eyebrow eyebrow-danger">Take care</p>
+      <h2 class="section-title mt-2" id="delete-application-heading">Delete application</h2>
+      <p class="mt-2 text-sm leading-6 text-muted">This permanently deletes this job application. This cannot be undone.</p>
+      <details class="delete-disclosure mt-5">
+        <summary class="button button-danger">Continue to application deletion</summary>
+        <form class="mt-5 border-t border-coral/30 pt-5" method="post" action="{{ url_for('applications.delete', application_id=request.view_args.application_id, **filter_query.to_dict()) }}">
+          {{ delete_form.hidden_tag() }}
+          <p class="mb-4 text-sm text-muted">Confirm this permanent action.</p>
+          <button class="button button-danger mt-5" type="submit">Confirm deletion</button>
+        </form>
+      </details>
+    </section>
+  {% endif %}
 {% endblock %}

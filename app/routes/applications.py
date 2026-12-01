@@ -84,7 +84,6 @@ def index() -> str:
         search=search,
         search_active=bool(search),
         result_count=len(applications),
-        delete_form=DeleteApplicationForm(),
         salary_min=salary_min,
         salary_max=salary_max,
         salary_min_input=request.args.get("salary_min", ""),
@@ -151,6 +150,7 @@ def create() -> str | Response:
         "application_form.html",
         form=form,
         is_edit=False,
+        delete_form=None,
         filter_query=_filter_query(),
     )
 
@@ -198,6 +198,7 @@ def edit(application_id: uuid.UUID) -> str | Response:
         "application_form.html",
         form=form,
         is_edit=True,
+        delete_form=DeleteApplicationForm(),
         filter_query=_filter_query(),
     )
 
@@ -218,4 +219,4 @@ def delete(application_id: uuid.UUID) -> Response:
         flash("Could not delete the application. Please try again.", "error")
     else:
         flash("Application deleted.", "success")
-    return redirect(url_for("applications.index"))
+    return redirect(_applications_url())

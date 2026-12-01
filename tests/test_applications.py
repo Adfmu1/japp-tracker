@@ -72,6 +72,7 @@ def test_applications_include_edit_link(client):
 
     assert response.status_code == 200
     assert f"/applications/{application_id}/edit" in response.text
+    assert f"/applications/{application_id}/delete" not in response.text
 
 
 def test_applications_stage_filter_lists_and_filters_owned_stages(client):
@@ -229,6 +230,40 @@ def test_edit_form_is_prefilled_for_owned_application(client):
     assert response.status_code == 200
     assert 'value="Developer"' in response.text
     assert "Save changes" in response.text
+
+
+def test_edit_form_shows_account_style_delete_confirmation(client):
+    user_id, application_id = create_application(client)
+    login(client, user_id)
+
+    response = client.get(f"/applications/{application_id}/edit")
+
+    assert response.status_code == 200
+    assert "Delete application" in response.text
+    assert "<details" in response.text
+    assert "<summary" in response.text
+    assert f'action="/applications/{application_id}/delete"' in response.text
+    assert "Confirm deletion" in response.text
+
+
+def test_edit_and_delete_preserve_list_filters(client):
+    user_id, application_id = create_application(client)
+    login(client, user_id)
+    filters = "q=Engineer&stage=0.+Draft&salary_min=50000"
+
+    edit_response = client.get(f"/applications/{application_id}/edit?{filters}")
+
+    assert edit_response.status_code == 200
+    assert f'href="/applications?{filters.replace("&", "&amp;")}"' in edit_response.text
+
+    delete_response = client.post(f"/applications/{application_id}/delete?{filters}")
+
+    assert delete_response.status_code == 302
+    assert delete_response.headers["Location"].endswith(
+        "/applications?q=Engineer&stage=0.+Draft&salary_min=50000"
+    )
+    with client.application.app_context():
+        assert db.session.get(JobApplication, application_id) is None
 
 
 def test_edit_rejects_application_owned_by_another_user(client):
