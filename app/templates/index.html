@@ -1,9 +1,19 @@
 {% extends "base.html" %}
 
 {% block content %}
-  {% if current_user.is_authenticated %}
-    <p>Welcome to Japp, {{ current_user.username }}!</p>
-  {% else %}
-    <p>Welcome to Japp.</p>
-  {% endif %}
+  <section class="home-hero mx-auto flex min-h-[55vh] max-w-3xl flex-col items-center justify-center py-12 text-center sm:min-h-[65vh]">
+    <p class="eyebrow mb-4">Make the next move count</p>
+    {% if current_user.is_authenticated %}
+      <h1 class="page-title max-w-2xl">Welcome back, {{ current_user.username }}.</h1>
+      <a class="button button-primary mt-8" href="{{ url_for('applications.index') }}">View my applications</a>
+    {% else %}
+      <h1 class="page-title max-w-2xl">A little more focus for your next opportunity.</h1>
+      <p class="mt-5 max-w-xl text-lg leading-8 text-muted">Keep applications, companies, and next steps together—so your job search feels easier to manage.</p>
+      <div class="mt-8 flex flex-wrap justify-center gap-3">
+        <a class="button button-primary" href="{{ url_for('auth.register') }}">Get started</a>
+        <a class="button button-secondary" href="{{ url_for('auth.login') }}">Log in</a>
+      </div>
+    {% endif %}
+    <div class="hero-rule mt-12" aria-hidden="true"></div>
+  </section>
 {% endblock %}

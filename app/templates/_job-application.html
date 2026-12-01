@@ -1,34 +1,40 @@
-<div>
-  <h2>{{ application.name }}</h2>
-  <p>Company: {{ application.company }}</p>
-  <p>{{ application.description }}</p>
-  {% if application.salary_min is none and application.salary_max is none %}
-    <p>Salary: not specified</p>
-  {% elif application.salary_max is none %}
-    <p>Salary: from ${{ application.salary_min }}</p>
-  {% elif application.salary_min is none %}
-    <p>Salary: up to ${{ application.salary_max }}</p>
-  {% else %}
-    <p>Salary: ${{ application.salary_min }} - ${{ application.salary_max }}</p>
+<article class="application-card" aria-labelledby="application-{{ application.id }}-title">
+  <div class="flex flex-wrap items-start justify-between gap-3">
+    <div class="min-w-0">
+      <p class="eyebrow">Application</p>
+      <h2 class="card-title mt-1 break-words" id="application-{{ application.id }}-title">{{ application.name }}</h2>
+      <p class="mt-1 text-sm font-medium text-muted">{{ application.company }}</p>
+    </div>
+    <span class="stage-pill">{{ application.stage }}</span>
+  </div>
+  {% if application.description %}
+    <p class="mt-4 whitespace-pre-line break-words leading-6 text-muted">{{ application.description }}</p>
   {% endif %}
-  <p>Stage: {{ application.stage }}</p>
-  <p>Created: {{ application.created_at.strftime("%Y-%m-%d %H:%M") }}</p>
-  <p>Updated: {{ application.updated_at.strftime("%Y-%m-%d %H:%M") }}</p>
-  <p>
-    <a href="{{ url_for('applications.edit', application_id=application.id, **filter_query.to_dict()) }}">
-      Edit
-    </a>
-  </p>
-  <form
-    method="post"
-    action="{{ url_for('applications.delete', application_id=application.id) }}"
-  >
-    {{ delete_form.hidden_tag() }}
-    <button
-      type="submit"
-      onclick="return confirm('Delete this application?');"
-    >
-      Delete
-    </button>
-  </form>
-</div>
+  <dl class="application-meta mt-5 grid grid-cols-1 gap-3 border-t border-line pt-4 sm:grid-cols-2">
+    <div>
+      <dt class="field-label">Salary range</dt>
+      <dd class="mt-1 text-sm">
+        {% if application.salary_min is none and application.salary_max is none %}
+          Not specified
+        {% elif application.salary_max is none %}
+          From ${{ application.salary_min }}
+        {% elif application.salary_min is none %}
+          Up to ${{ application.salary_max }}
+        {% else %}
+          ${{ application.salary_min }} – ${{ application.salary_max }}
+        {% endif %}
+      </dd>
+    </div>
+    <div>
+      <dt class="field-label">Last updated</dt>
+      <dd class="mt-1 text-sm">{{ application.updated_at.strftime("%Y-%m-%d") }}</dd>
+    </div>
+  </dl>
+  <div class="mt-5 flex flex-wrap items-center gap-2 border-t border-line pt-4">
+    <a class="button button-quiet" href="{{ url_for('applications.edit', application_id=application.id, **filter_query.to_dict()) }}">Edit application</a>
+    <form method="post" action="{{ url_for('applications.delete', application_id=application.id) }}">
+      {{ delete_form.hidden_tag() }}
+      <button class="button button-danger-quiet" type="submit">Delete</button>
+    </form>
+  </div>
+</article>

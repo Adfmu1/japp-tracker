@@ -3,39 +3,64 @@
 {% block title %}Account{% endblock %}
 
 {% block content %}
-  <h2>Account</h2>
-
-  <div class="account-field">
-    <label for="account-username">Username</label>
-    <input id="account-username" type="text" value="{{ current_user.username }}" readonly>
-    <a href="{{ url_for('account.edit', field='username') }}">Change</a>
+  <div class="mb-8 max-w-2xl">
+    <p class="eyebrow">Your profile</p>
+    <h1 class="page-heading mt-2">Account settings</h1>
+    <p class="mt-2 text-muted">Manage the details you use to sign in and keep your account secure.</p>
   </div>
 
-  <div class="account-field">
-    <label for="account-email">Email</label>
-    <input id="account-email" type="email" value="{{ current_user.email }}" readonly>
-    <a href="{{ url_for('account.edit', field='email') }}">Change</a>
-  </div>
+  <div class="account-layout">
+    <section class="panel panel-spacious" aria-labelledby="account-details-heading">
+      <div class="mb-6">
+        <h2 class="section-title" id="account-details-heading">Account information</h2>
+        <p class="mt-1 text-sm text-muted">Update a detail whenever it changes.</p>
+      </div>
+      <dl class="divide-y divide-line">
+        <div class="account-row">
+          <div>
+            <dt class="field-label">Username</dt>
+            <dd class="mt-1 break-all">{{ current_user.username }}</dd>
+          </div>
+          <a class="button button-quiet" href="{{ url_for('account.edit', field='username') }}">Change username</a>
+        </div>
+        <div class="account-row">
+          <div>
+            <dt class="field-label">Email</dt>
+            <dd class="mt-1 break-all">{{ current_user.email }}</dd>
+          </div>
+          <a class="button button-quiet" href="{{ url_for('account.edit', field='email') }}">Change email</a>
+        </div>
+        <div class="account-row">
+          <div>
+            <dt class="field-label">Password</dt>
+            <dd class="mt-1">••••••••</dd>
+          </div>
+          <a class="button button-quiet" href="{{ url_for('account.edit', field='password') }}">Change password</a>
+        </div>
+      </dl>
+    </section>
 
-  <div class="account-field">
-    <label for="account-password">Password</label>
-    <input id="account-password" type="text" value="*******" autocomplete="off" readonly>
-    <a href="{{ url_for('account.edit', field='password') }}">Change</a>
+    <section class="panel danger-panel panel-spacious" aria-labelledby="delete-account-heading">
+      <p class="eyebrow eyebrow-danger">Take care</p>
+      <h2 class="section-title mt-2" id="delete-account-heading">Delete account</h2>
+      <p class="mt-2 text-sm leading-6 text-muted">This permanently deletes your account and all of your job applications. This cannot be undone.</p>
+      <details class="delete-disclosure mt-5">
+        <summary class="button button-danger">Continue to account deletion</summary>
+        <form class="mt-5 border-t border-coral/30 pt-5" method="post" action="{{ url_for('account.delete') }}">
+          {{ delete_form.hidden_tag() }}
+          <p class="mb-4 text-sm text-muted">Enter your current password to confirm this permanent action.</p>
+          <div class="form-field">
+            {{ delete_form.password.label(class_="field-label") }}
+            {{ delete_form.password(autocomplete="current-password", class_="form-control", aria_describedby="delete-password-errors") }}
+            <div id="delete-password-errors">
+              {% for error in delete_form.password.errors %}
+                <p class="field-error" role="alert">{{ error }}</p>
+              {% endfor %}
+            </div>
+          </div>
+          {{ delete_form.submit(class_="button button-danger mt-5") }}
+        </form>
+      </details>
+    </section>
   </div>
-
-  <section aria-labelledby="delete-account-heading">
-    <h3 id="delete-account-heading">Delete account</h3>
-    <p>This permanently deletes your account and all job applications.</p>
-    <form method="post" action="{{ url_for('account.delete') }}">
-      {{ delete_form.hidden_tag() }}
-      {{ delete_form.password.label }}
-      {{ delete_form.password(autocomplete="current-password") }}
-      {% for error in delete_form.password.errors %}
-        <p>{{ error }}</p>
-      {% endfor %}
-      {{ delete_form.submit(
-        onclick="return confirm('Permanently delete your account and all job applications?');"
-      ) }}
-    </form>
-  </section>
 {% endblock %}

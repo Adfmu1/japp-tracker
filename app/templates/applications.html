@@ -1,49 +1,84 @@
 {% extends "base.html" %}
 
 {% block content %}
-  <h2>My applications</h2>
-  <p><a href="{{ url_for('applications.create', **filter_query.to_dict()) }}">Add application</a></p>
+  <div class="mb-6 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+    <div>
+      <p class="eyebrow">Your job search</p>
+      <h1 class="page-heading mt-2">My applications</h1>
+      <p class="mt-2 text-sm text-muted">Keep every opportunity moving forward.</p>
+    </div>
+    <a class="button button-primary self-start sm:self-auto" href="{{ url_for('applications.create', **filter_query.to_dict()) }}">Add application</a>
+  </div>
 
-  <form method="get" action="{{ url_for('applications.index') }}">
-    <label for="application-search">Search applications</label>
-    <input id="application-search" type="search" name="q" value="{{ search }}">
-    <label for="stage">Stage</label>
-    <select id="stage" name="stage">
-      <option value="">All stages</option>
-      {% for stage in stages %}
-        <option value="{{ stage }}"{% if stage == selected_stage %} selected{% endif %}>{{ stage }}</option>
-      {% endfor %}
-    </select>
-    <label for="salary_min">Minimum salary</label>
-    <input id="salary_min" name="salary_min" type="number" min="0" value="{{ salary_min_input }}">
-    <label for="salary_max">Maximum salary</label>
-    <input id="salary_max" name="salary_max" type="number" min="0" value="{{ salary_max_input }}">
-    <button type="submit">Apply filters</button>
-    <a href="{{ url_for('applications.index') }}">Clear filters</a>
+  <form class="filter-panel" method="get" action="{{ url_for('applications.index') }}" aria-label="Filter applications">
+    <div class="filter-grid">
+      <div class="form-field filter-search">
+        <label class="field-label" for="application-search">Search applications</label>
+        <input class="form-control" id="application-search" type="search" name="q" value="{{ search }}" autocomplete="off">
+      </div>
+      <div class="form-field">
+        <label class="field-label" for="stage">Stage</label>
+        <select class="form-control" id="stage" name="stage">
+          <option value="">All stages</option>
+          {% for stage in stages %}
+            <option value="{{ stage }}"{% if stage == selected_stage %} selected{% endif %}>{{ stage }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="form-field">
+        <label class="field-label" for="salary_min">Minimum salary</label>
+        <input class="form-control" id="salary_min" name="salary_min" type="number" min="0" inputmode="numeric" value="{{ salary_min_input }}">
+      </div>
+      <div class="form-field">
+        <label class="field-label" for="salary_max">Maximum salary</label>
+        <input class="form-control" id="salary_max" name="salary_max" type="number" min="0" inputmode="numeric" value="{{ salary_max_input }}">
+      </div>
+    </div>
+    <div class="mt-4 flex flex-wrap items-center gap-3">
+      <button class="button button-primary" type="submit">Apply filters</button>
+      <a class="button button-quiet" href="{{ url_for('applications.index') }}">Clear filters</a>
+    </div>
   </form>
-  {% if salary_error %}
-    <p role="alert">{{ salary_error }}</p>
-  {% endif %}
-  {% if search_active and not selected_stage and not salary_min_input and not salary_max_input %}
-    <p>{{ result_count }} application{% if result_count != 1 %}s{% endif %} found</p>
-  {% else %}
-    <p>{{ result_count }} matching application{% if result_count != 1 %}s{% endif %}</p>
-  {% endif %}
 
-  {% for application in applications %}
-    {% include "_job-application.html" %}
-  {% else %}
-    {% if search_active and selected_stage %}
-      <p>No applications match your search and stage. <a href="{{ url_for('applications.index') }}">Clear filters</a></p>
-    {% elif search_active %}
-      <p>No applications match your search. <a href="{{ url_for('applications.index') }}">Clear search</a></p>
-    {% elif selected_stage %}
-      <p>No applications match this stage.</p>
-      <p><a href="{{ url_for('applications.index') }}">Clear stage filter</a></p>
-    {% elif salary_min_input or salary_max_input %}
-      <p>No applications match these filters.</p>
-    {% else %}
-      <p>No applications yet.</p>
+  <div class="mb-4 mt-6 flex flex-wrap items-center justify-between gap-2">
+    <p class="text-sm font-medium text-muted" role="status" aria-live="polite">
+      {% if search_active and not selected_stage and not salary_min_input and not salary_max_input %}
+        {{ result_count }} application{% if result_count != 1 %}s{% endif %} found
+      {% else %}
+        {{ result_count }} matching application{% if result_count != 1 %}s{% endif %}
+      {% endif %}
+    </p>
+    {% if salary_error %}
+      <p class="field-error" role="alert">{{ salary_error }}</p>
     {% endif %}
-  {% endfor %}
+  </div>
+
+  <section class="application-grid" aria-label="Application results">
+    {% for application in applications %}
+      {% include "_job-application.html" %}
+    {% else %}
+      <div class="empty-state">
+        <span class="empty-mark" aria-hidden="true">✳</span>
+        {% if search_active and selected_stage %}
+          <h2 class="section-title">No applications match your search and stage.</h2>
+          <p class="mt-2 text-muted">Try a different search or stage.</p>
+          <a class="button button-secondary mt-5" href="{{ url_for('applications.index') }}">Clear filters</a>
+        {% elif search_active %}
+          <h2 class="section-title">No applications match your search.</h2>
+          <p class="mt-2 text-muted">Try another term or clear your search.</p>
+          <a class="button button-secondary mt-5" href="{{ url_for('applications.index') }}">Clear search</a>
+        {% elif selected_stage %}
+          <h2 class="section-title">No applications match this stage.</h2>
+          <a class="button button-secondary mt-5" href="{{ url_for('applications.index') }}">Clear stage filter</a>
+        {% elif salary_min_input or salary_max_input %}
+          <h2 class="section-title">No applications match these filters.</h2>
+          <a class="button button-secondary mt-5" href="{{ url_for('applications.index') }}">Clear filters</a>
+        {% else %}
+          <h2 class="section-title">Your list starts here</h2>
+          <p class="mt-2 text-muted">Add your first application to keep the details and next steps together.</p>
+          <a class="button button-primary mt-5" href="{{ url_for('applications.create') }}">Add your first application</a>
+        {% endif %}
+      </div>
+    {% endfor %}
+  </section>
 {% endblock %}

@@ -3,7 +3,10 @@
 {% block title %}Too many requests{% endblock %}
 
 {% block content %}
-  <h2>Too many requests</h2>
-  <p>You have made too many attempts in a short period. Please wait a minute and try again.</p>
-  <p><a href="{{ url_for('main.index') }}">Return home</a></p>
+  <div class="panel panel-spacious max-w-2xl">
+    <p class="eyebrow eyebrow-danger">A short pause</p>
+    <h1 class="page-heading mt-2">Too many requests</h1>
+    <p class="mt-4 leading-7 text-muted">You have made too many attempts in a short period. Please wait a minute and try again.</p>
+    <a class="button button-secondary mt-6" href="{{ url_for('main.index') }}">Return home</a>
+  </div>
 {% endblock %}

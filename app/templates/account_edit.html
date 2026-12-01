@@ -3,65 +3,70 @@
 {% block title %}{{ heading }}{% endblock %}
 
 {% block content %}
-  <h2>{{ heading }}</h2>
+  <div class="mb-6 max-w-2xl">
+    <p class="eyebrow">Your profile</p>
+    <h1 class="page-heading mt-2">{{ heading }}</h1>
+    <p class="mt-2 text-muted">Your current password helps keep account changes secure.</p>
+  </div>
 
-  <form method="post">
+  <form class="panel panel-spacious max-w-2xl" method="post">
     {{ form.hidden_tag() }}
 
     {% if field == "username" %}
-      <p>
-        {{ form.username.label }}
-        {{ form.username(maxlength=40) }}
-      </p>
+      <div class="form-field">
+        {{ form.username.label(class_="field-label") }}
+        {{ form.username(maxlength=40, class_="form-control") }}
+      </div>
       {% for error in form.username.errors %}
         <p>{{ error }}</p>
       {% endfor %}
     {% elif field == "email" %}
-      <p>
-        {{ form.email.label }}
-        {{ form.email(maxlength=80) }}
-      </p>
+      <div class="form-field">
+        {{ form.email.label(class_="field-label") }}
+        {{ form.email(maxlength=80, class_="form-control") }}
+      </div>
       {% for error in form.email.errors %}
         <p>{{ error }}</p>
       {% endfor %}
     {% endif %}
 
     {% if field == "password" %}
-      <p>
-        {{ form.current_password.label }}
-        {{ form.current_password() }}
-      </p>
+      <div class="form-field">
+        {{ form.current_password.label(class_="field-label") }}
+        {{ form.current_password(class_="form-control", autocomplete="current-password") }}
+      </div>
       {% for error in form.current_password.errors %}
         <p>{{ error }}</p>
       {% endfor %}
 
-      <p>
-        {{ form.password.label }}
-        {{ form.password() }}
-      </p>
+      <div class="form-field">
+        {{ form.password.label(class_="field-label") }}
+        {{ form.password(class_="form-control", autocomplete="new-password") }}
+      </div>
       {% for error in form.password.errors %}
         <p>{{ error }}</p>
       {% endfor %}
 
-      <p>
-        {{ form.confirm_password.label }}
-        {{ form.confirm_password() }}
-      </p>
+      <div class="form-field">
+        {{ form.confirm_password.label(class_="field-label") }}
+        {{ form.confirm_password(class_="form-control", autocomplete="new-password") }}
+      </div>
       {% for error in form.confirm_password.errors %}
         <p>{{ error }}</p>
       {% endfor %}
     {% else %}
-      <p>
-        {{ form.password.label }}
-        {{ form.password() }}
-      </p>
+      <div class="form-field">
+        {{ form.password.label(class_="field-label") }}
+        {{ form.password(class_="form-control", autocomplete="current-password") }}
+      </div>
       {% for error in form.password.errors %}
         <p>{{ error }}</p>
       {% endfor %}
     {% endif %}
 
-    <p>{{ form.submit() }}</p>
+    <div class="mt-6 flex flex-wrap gap-3">
+      {{ form.submit(class_="button button-primary") }}
+      <a class="button button-quiet" href="{{ url_for('account.index') }}">Cancel</a>
+    </div>
   </form>
-
-  <p><a href="{{ url_for('account.index') }}">Cancel</a></p>
 {% endblock %}

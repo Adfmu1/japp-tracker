@@ -3,45 +3,48 @@
 {% block title %}Register{% endblock %}
 
 {% block content %}
-  <h2>Register</h2>
+  <div class="mb-6 max-w-xl">
+    <p class="eyebrow">Start with a clear list</p>
+    <h1 class="page-heading mt-2">Create your account</h1>
+  </div>
 
-  <form method="post" action="{{ url_for('auth.register') }}">
+  <form class="panel panel-spacious max-w-xl" method="post" action="{{ url_for('auth.register') }}">
     {{ form.hidden_tag() }}
 
-    <p>
-      {{ form.username.label }}
-      {{ form.username(maxlength=40) }}
-    </p>
+    <div class="form-field">
+      {{ form.username.label(class_="field-label") }}
+      {{ form.username(maxlength=40, class_="form-control", autocomplete="username") }}
+    </div>
     {% for error in form.username.errors %}
       <p>{{ error }}</p>
     {% endfor %}
 
-    <p>
-      {{ form.email.label }}
-      {{ form.email(maxlength=80) }}
-    </p>
+    <div class="form-field">
+      {{ form.email.label(class_="field-label") }}
+      {{ form.email(maxlength=80, class_="form-control", autocomplete="email") }}
+    </div>
     {% for error in form.email.errors %}
       <p>{{ error }}</p>
     {% endfor %}
 
-    <p>
-      {{ form.password.label }}
-      {{ form.password() }}
-    </p>
+    <div class="form-field">
+      {{ form.password.label(class_="field-label") }}
+      {{ form.password(class_="form-control", autocomplete="new-password") }}
+    </div>
     {% for error in form.password.errors %}
       <p>{{ error }}</p>
     {% endfor %}
 
-    <p>
-      {{ form.confirm_password.label }}
-      {{ form.confirm_password() }}
-    </p>
+    <div class="form-field">
+      {{ form.confirm_password.label(class_="field-label") }}
+      {{ form.confirm_password(class_="form-control", autocomplete="new-password") }}
+    </div>
     {% for error in form.confirm_password.errors %}
       <p>{{ error }}</p>
     {% endfor %}
 
-    <p>{{ form.submit() }}</p>
+    {{ form.submit(class_="button button-primary mt-2") }}
   </form>
 
-  <p>Already have an account? <a href="/login">Log in</a></p>
+  <p class="mt-5 text-sm text-muted">Already have an account? <a class="text-link" href="{{ url_for('auth.login') }}">Log in</a></p>
 {% endblock %}

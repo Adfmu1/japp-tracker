@@ -1,0 +1,63 @@
+from pathlib import Path
+
+from app import create_app
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def test_base_template_loads_built_stylesheet():
+    app = create_app()
+
+    with app.test_request_context("/"):
+        html = app.jinja_env.get_template("base.html").render(
+            current_user=type("AnonymousUser", (), {"is_authenticated": False})(),
+            get_flashed_messages=lambda **_: [],
+        )
+
+    assert "/static/css/app.css" in html
+
+
+def test_base_template_has_accessible_navigation_and_skip_link():
+    template = (ROOT / "app/templates/base.html").read_text()
+
+    assert 'href="#main-content"' in template
+    assert 'id="main-content"' in template
+    assert '<nav class="page-shell site-nav' in template
+    assert 'aria-label="Main navigation"' in template
+
+
+def test_tailwind_build_contains_responsive_utility_classes():
+    css = (ROOT / "app/static/css/app.css").read_text()
+
+    assert ".flex" in css
+    assert ".grid" in css
+    assert ".sticky" in css
+    assert ".sm\\:grid-cols-2" in css
+    assert "auto-fit" in css
+    assert "min(100%,20rem)" in css
+
+
+def test_tailwind_source_has_accessible_focus_and_reduced_motion_styles():
+    css = (ROOT / "app/static/css/input.css").read_text()
+
+    assert ":focus-visible" in css
+    assert "prefers-reduced-motion: reduce" in css
+    assert "outline: 3px solid" in css
+
+
+def test_application_template_uses_sticky_filters_and_responsive_cards():
+    template = (ROOT / "app/templates/applications.html").read_text()
+    card = (ROOT / "app/templates/_job-application.html").read_text()
+
+    assert 'class="filter-panel"' in template
+    assert 'class="application-grid"' in template
+    assert "<article" in card
+    assert "application-card" in card
+
+
+def test_account_delete_is_revealed_using_native_disclosure():
+    template = (ROOT / "app/templates/account.html").read_text()
+
+    assert "<details" in template
+    assert "<summary" in template
+    assert "onclick=" not in template

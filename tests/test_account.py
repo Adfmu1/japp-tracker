@@ -67,6 +67,12 @@ def test_account_page_shows_delete_form(client):
     assert response.status_code == 200
     assert 'name="password"' in response.text
     assert "Delete account" in response.text
+    assert "<details" in response.text
+    assert "<summary" in response.text
+    assert 'onclick="return confirm(' not in response.text
+    assert "<details" in response.text
+    assert "<summary" in response.text
+    assert 'onclick="return confirm(' not in response.text
 
 
 def test_delete_account_rejects_incorrect_password(client):
@@ -81,6 +87,7 @@ def test_delete_account_rejects_incorrect_password(client):
 
     assert response.status_code == 200
     assert "Incorrect password." in response.text
+    assert 'role="alert"' in response.text
     with client.application.app_context():
         assert db.session.get(User, user_id) is not None
 

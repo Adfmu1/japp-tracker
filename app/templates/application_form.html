@@ -3,61 +3,66 @@
 {% block title %}{{ "Edit application" if is_edit else "Add application" }}{% endblock %}
 
 {% block content %}
-  <h2>{{ "Edit application" if is_edit else "Add application" }}</h2>
+  <div class="mb-6 max-w-2xl">
+    <p class="eyebrow">{% if is_edit %}Keep it current{% else %}A new opportunity{% endif %}</p>
+    <h1 class="page-heading mt-2">{{ "Edit application" if is_edit else "Add application" }}</h1>
+    <p class="mt-2 text-muted">Capture the details now; you can update them as your search moves along.</p>
+  </div>
 
-  <form method="post">
+  <form class="panel panel-spacious max-w-3xl" method="post">
     {{ form.hidden_tag() }}
 
-    <p>
-      {{ form.name.label }}
-      {{ form.name(maxlength=120) }}
-    </p>
+    <div class="form-field">
+      {{ form.name.label(class_="field-label") }}
+      {{ form.name(maxlength=120, class_="form-control") }}
+    </div>
     {% for error in form.name.errors %}
-      <p>{{ error }}</p>
+      <p class="field-error" role="alert">{{ error }}</p>
     {% endfor %}
 
-    <p>
-      {{ form.company.label }}
-      {{ form.company(maxlength=120) }}
-    </p>
+    <div class="form-field">
+      {{ form.company.label(class_="field-label") }}
+      {{ form.company(maxlength=120, class_="form-control") }}
+    </div>
     {% for error in form.company.errors %}
-      <p>{{ error }}</p>
+      <p class="field-error" role="alert">{{ error }}</p>
     {% endfor %}
 
-    <p>
-      {{ form.description.label }}
-      {{ form.description(rows=4) }}
-    </p>
+    <div class="form-field">
+      {{ form.description.label(class_="field-label") }}
+      {{ form.description(rows=4, class_="form-control") }}
+    </div>
     {% for error in form.description.errors %}
-      <p>{{ error }}</p>
+      <p class="field-error" role="alert">{{ error }}</p>
     {% endfor %}
 
-    <p>
-      {{ form.salary_min.label }}
-      {{ form.salary_min() }}
-    </p>
+    <div class="form-field">
+      {{ form.salary_min.label(class_="field-label") }}
+      {{ form.salary_min(class_="form-control", inputmode="numeric") }}
+    </div>
     {% for error in form.salary_min.errors %}
-      <p>{{ error }}</p>
+      <p class="field-error" role="alert">{{ error }}</p>
     {% endfor %}
 
-    <p>
-      {{ form.salary_max.label }}
-      {{ form.salary_max() }}
-    </p>
+    <div class="form-field">
+      {{ form.salary_max.label(class_="field-label") }}
+      {{ form.salary_max(class_="form-control", inputmode="numeric") }}
+    </div>
     {% for error in form.salary_max.errors %}
-      <p>{{ error }}</p>
+      <p class="field-error" role="alert">{{ error }}</p>
     {% endfor %}
 
-    <p>
-      {{ form.stage.label }}
-      {{ form.stage(maxlength=120) }}
-    </p>
+    <div class="form-field">
+      {{ form.stage.label(class_="field-label") }}
+      {{ form.stage(maxlength=120, class_="form-control") }}
+    </div>
     {% for error in form.stage.errors %}
-      <p>{{ error }}</p>
+      <p class="field-error" role="alert">{{ error }}</p>
     {% endfor %}
 
-    <p>{{ form.submit() }}</p>
+    <div class="mt-6 flex flex-wrap gap-3">
+      {{ form.submit(class_="button button-primary") }}
+      <a class="button button-quiet" href="{{ url_for('applications.index', **filter_query.to_dict()) }}">Cancel</a>
+    </div>
   </form>
-
-  <p><a href="{{ url_for('applications.index', **filter_query.to_dict()) }}">Cancel</a></p>
 {% endblock %}
