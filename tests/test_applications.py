@@ -100,7 +100,7 @@ def test_applications_unknown_stage_has_empty_state_and_clear_filter(client):
     response = client.get("/applications?stage=Never%20used")
 
     assert response.status_code == 200
-    assert "No applications match these filters." in response.text
+    assert "No applications match this stage." in response.text
     assert 'href="/applications"' in response.text
     assert "No applications yet." not in response.text
 
@@ -314,7 +314,7 @@ def test_search_no_matches_has_distinct_message_and_clear_action(client):
     response = client.get("/applications", query_string={"q": "missing"})
 
     assert response.status_code == 200
-    assert "No applications match these filters." in response.text
+    assert "No applications match your search." in response.text
     assert "No applications yet." not in response.text
     assert 'href="/applications"' in response.text
 
@@ -352,6 +352,17 @@ def test_combined_filters_narrow_applications_with_and_semantics(client):
     )
 
 
+def test_combined_filter_no_matches_have_clear_filters_action(client):
+    user_id, _ = create_application(client)
+    login(client, user_id)
+
+    response = client.get("/applications?q=missing&stage=Never")
+
+    assert response.status_code == 200
+    assert "No applications match your search and stage." in response.text
+    assert 'href="/applications"' in response.text
+
+
 def test_clear_filters_removes_every_filter_parameter(client):
     user_id, _ = create_application(client)
     login(client, user_id)
@@ -364,7 +375,7 @@ def test_clear_filters_removes_every_filter_parameter(client):
     assert 'href="/applications"' in response.text
 
 
-def test_salary_only_zero_result_is_distinct_and_has_clear_filters_action(client):
+def test_salary_only_zero_result_has_distinct_state_and_clear_action(client):
     user_id, _ = create_application(client)
     login(client, user_id)
 
@@ -394,7 +405,6 @@ def test_successful_create_preserves_list_query_context(client, monkeypatch):
         follow_redirects=False,
     )
 
-    # SQLite doesn't implement the model's PostgreSQL UUID server default.
     assert response.status_code == 302
     assert response.headers["Location"] == (
         "/applications?q=platform&stage=1.+Applied&salary_min=90000&salary_max=130000"

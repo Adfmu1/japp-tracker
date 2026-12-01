@@ -33,9 +33,15 @@
   {% for application in applications %}
     {% include "_job-application.html" %}
   {% else %}
-    {% if search_active or selected_stage or salary_min_input or salary_max_input %}
+    {% if search_active and selected_stage %}
+      <p>No applications match your search and stage. <a href="{{ url_for('applications.index') }}">Clear filters</a></p>
+    {% elif search_active %}
+      <p>No applications match your search. <a href="{{ url_for('applications.index') }}">Clear search</a></p>
+    {% elif selected_stage %}
+      <p>No applications match this stage.</p>
+      <p><a href="{{ url_for('applications.index') }}">Clear stage filter</a></p>
+    {% elif salary_min_input or salary_max_input %}
       <p>No applications match these filters.</p>
-      <p><a href="{{ url_for('applications.index') }}">Clear filters</a></p>
     {% else %}
       <p>No applications yet.</p>
     {% endif %}
