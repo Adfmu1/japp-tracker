@@ -9,6 +9,7 @@
     <p class="mt-2 text-muted">Capture the details now; you can update them as your search moves along.</p>
   </div>
 
+  <div class="application-edit-layout{{ ' application-edit-layout-edit' if is_edit else '' }}">
   <form class="panel panel-spacious max-w-3xl" method="post">
     {{ form.hidden_tag() }}
 
@@ -67,7 +68,7 @@
   </form>
 
   {% if is_edit %}
-    <section class="panel danger-panel panel-spacious max-w-3xl mt-6" aria-labelledby="delete-application-heading">
+    <section class="panel danger-panel panel-spacious self-start" aria-labelledby="delete-application-heading">
       <p class="eyebrow eyebrow-danger">Take care</p>
       <h2 class="section-title mt-2" id="delete-application-heading">Delete application</h2>
       <p class="mt-2 text-sm leading-6 text-muted">This permanently deletes this job application. This cannot be undone.</p>
@@ -81,4 +82,5 @@
       </details>
     </section>
   {% endif %}
+  </div>
 {% endblock %}

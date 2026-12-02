@@ -287,6 +287,18 @@
     gap: 1.25rem;
   }
 
+  .application-edit-layout {
+    display: grid;
+    gap: 1.25rem;
+  }
+
+  @media (min-width: 768px) {
+    .application-edit-layout-edit {
+      grid-template-columns: minmax(0, 2fr) minmax(16rem, 1fr);
+      align-items: start;
+    }
+  }
+
   .account-row {
     display: flex;
     flex-wrap: wrap;

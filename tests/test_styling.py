@@ -55,6 +55,15 @@ def test_application_template_uses_sticky_filters_and_responsive_cards():
     assert "application-card" in card
 
 
+def test_application_edit_and_delete_sections_use_responsive_columns():
+    template = (ROOT / "app/templates/application_form.html").read_text()
+    css = (ROOT / "app/static/css/input.css").read_text()
+
+    assert 'class="application-edit-layout{{' in template
+    assert ".application-edit-layout" in css
+    assert "grid-template-columns: minmax(0, 2fr) minmax(16rem, 1fr)" in css
+
+
 def test_account_delete_is_revealed_using_native_disclosure():
     template = (ROOT / "app/templates/account.html").read_text()
 
