@@ -218,7 +218,65 @@ def test_edit_updates_owned_application(client):
     with client.application.app_context():
         application = db.session.get(JobApplication, application_id)
         assert application.name == "Senior Developer"
-        assert application.stage == "1. Applied"
+    assert application.stage == "1. Applied"
+
+
+@pytest.mark.parametrize("salary_field", ["salary_min", "salary_max"])
+def test_create_rejects_salary_above_database_integer_range(
+    client, monkeypatch, salary_field
+):
+    user_id, _ = create_application(client)
+    login(client, user_id)
+    monkeypatch.setattr(db.session, "commit", lambda: None)
+    form_data = {
+        "name": "Platform Engineer",
+        "company": "Acme",
+        "description": "Build platforms",
+        "salary_min": "",
+        "salary_max": "",
+        "stage": "1. Applied",
+    }
+    form_data[salary_field] = "2147483648"
+
+    response = client.post("/applications/new", data=form_data)
+
+    assert response.status_code == 200
+    assert "Number must be between 0 and 2147483647." in response.text
+    with client.application.app_context():
+        assert db.session.execute(
+            db.select(JobApplication).filter_by(
+                user_id=user_id,
+                name="Platform Engineer",
+            )
+        ).scalar_one_or_none() is None
+
+
+@pytest.mark.parametrize("salary_field", ["salary_min", "salary_max"])
+def test_edit_rejects_salary_above_database_integer_range(
+    client, monkeypatch, salary_field
+):
+    user_id, application_id = create_application(client)
+    login(client, user_id)
+    monkeypatch.setattr(db.session, "commit", lambda: None)
+    form_data = {
+        "name": "Platform Engineer",
+        "company": "Acme",
+        "description": "Build platforms",
+        "salary_min": "",
+        "salary_max": "",
+        "stage": "1. Applied",
+    }
+    form_data[salary_field] = "2147483648"
+
+    response = client.post(f"/applications/{application_id}/edit", data=form_data)
+
+    assert response.status_code == 200
+    assert "Number must be between 0 and 2147483647." in response.text
+    with client.application.app_context():
+        application = db.session.get(JobApplication, application_id)
+        assert application.name == "Developer"
+        assert application.salary_min is None
+        assert application.salary_max is None
 
 
 def test_edit_form_is_prefilled_for_owned_application(client):
