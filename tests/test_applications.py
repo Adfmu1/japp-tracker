@@ -242,13 +242,17 @@ def test_create_rejects_salary_above_database_integer_range(
 
     assert response.status_code == 200
     assert "Number must be between 0 and 2147483647." in response.text
+    assert response.text.count('max="2147483647"') == 2
     with client.application.app_context():
-        assert db.session.execute(
-            db.select(JobApplication).filter_by(
-                user_id=user_id,
-                name="Platform Engineer",
-            )
-        ).scalar_one_or_none() is None
+        assert (
+            db.session.execute(
+                db.select(JobApplication).filter_by(
+                    user_id=user_id,
+                    name="Platform Engineer",
+                )
+            ).scalar_one_or_none()
+            is None
+        )
 
 
 @pytest.mark.parametrize("salary_field", ["salary_min", "salary_max"])
@@ -272,6 +276,7 @@ def test_edit_rejects_salary_above_database_integer_range(
 
     assert response.status_code == 200
     assert "Number must be between 0 and 2147483647." in response.text
+    assert response.text.count('max="2147483647"') == 2
     with client.application.app_context():
         application = db.session.get(JobApplication, application_id)
         assert application.name == "Developer"

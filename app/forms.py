@@ -18,6 +18,8 @@ from wtforms.validators import (
     ValidationError,
 )
 
+MAX_SALARY = 2**31 - 1
+
 
 class RegistrationForm(FlaskForm):
     username = StringField(
@@ -135,11 +137,13 @@ class JobApplicationForm(FlaskForm):
     )
     salary_min = IntegerField(
         "Minimum salary",
-        validators=[Optional(), NumberRange(min=0)],
+        validators=[Optional(), NumberRange(min=0, max=MAX_SALARY)],
+        render_kw={"max": MAX_SALARY},
     )
     salary_max = IntegerField(
         "Maximum salary",
-        validators=[Optional(), NumberRange(min=0)],
+        validators=[Optional(), NumberRange(min=0, max=MAX_SALARY)],
+        render_kw={"max": MAX_SALARY},
     )
     stage = StringField(
         "Stage",
