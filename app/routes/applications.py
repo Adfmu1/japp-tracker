@@ -7,115 +7,43 @@ from flask import (
     flash,
     redirect,
     render_template,
-    request,
     url_for,
 )
 from flask_login import current_user, login_required
 from sqlalchemy.exc import IntegrityError
-from werkzeug.datastructures import MultiDict
 
+from ..application_filters import application_filters, filter_query
 from ..forms import DeleteApplicationForm, JobApplicationForm
 from ..models import JobApplication, db
 from ..observability import mark_request_failure
 
 bp = Blueprint("applications", __name__)
-FILTER_PARAMETERS = ("q", "stage", "salary_min", "salary_max")
 
 
 @bp.get("/applications")
 @login_required
 def index() -> str:
-    search = request.args.get("q", "")
-    selected_stage = request.args.get("stage", "")
-    salary_min, minimum_error = _salary_filter("salary_min", "minimum")
-    salary_max, maximum_error = _salary_filter("salary_max", "maximum")
-    salary_error = minimum_error or maximum_error
-    if salary_min is not None and salary_max is not None and salary_min > salary_max:
-        salary_min = salary_max = None
-        salary_error = "Minimum salary cannot exceed maximum salary."
-
-    owned_applications = (
-        db.session.execute(db.select(JobApplication).filter_by(user_id=current_user.id))
-        .scalars()
-        .all()
-    )
-    stages = sorted({application.stage for application in owned_applications})
-
-    query = db.select(JobApplication).filter_by(user_id=current_user.id)
-    if search:
-        escaped_search = search.strip().replace("%", r"\%").replace("_", r"\_")
-        search_pattern = f"%{escaped_search}%"
-        query = query.filter(
-            db.or_(
-                JobApplication.name.ilike(search_pattern, escape="\\"),
-                JobApplication.company.ilike(search_pattern, escape="\\"),
-                JobApplication.description.ilike(search_pattern, escape="\\"),
-            )
-        )
-    if selected_stage:
-        query = query.filter_by(stage=selected_stage)
-    if salary_min is not None or salary_max is not None:
-        query = query.filter(
-            (JobApplication.salary_min.is_not(None))
-            | (JobApplication.salary_max.is_not(None))
-        )
-        if salary_min is not None:
-            query = query.filter(
-                (JobApplication.salary_max.is_(None))
-                | (JobApplication.salary_max >= salary_min)
-            )
-        if salary_max is not None:
-            query = query.filter(
-                (JobApplication.salary_min.is_(None))
-                | (JobApplication.salary_min <= salary_max)
-            )
-
-    applications = (
-        db.session.execute(query.order_by(JobApplication.created_at.desc()))
-        .scalars()
-        .all()
-    )
+    filters = application_filters()
 
     return render_template(
         "applications.html",
-        applications=applications,
-        stages=stages,
-        selected_stage=selected_stage,
-        search=search,
-        search_active=bool(search),
-        result_count=len(applications),
-        salary_min=salary_min,
-        salary_max=salary_max,
-        salary_min_input=request.args.get("salary_min", ""),
-        salary_max_input=request.args.get("salary_max", ""),
-        salary_error=salary_error,
-        filter_query=_filter_query(),
-    )
-
-
-def _salary_filter(parameter: str, label: str) -> tuple[int | None, str | None]:
-    value = request.args.get(parameter, "")
-    if not value:
-        return None, None
-    try:
-        parsed = int(value)
-    except ValueError:
-        return None, f"Enter a valid {label} salary."
-    if parsed < 0:
-        return None, f"Enter a valid {label} salary."
-    return parsed, None
-
-
-def _filter_query() -> MultiDict:
-    return MultiDict(
-        (parameter, value)
-        for parameter in FILTER_PARAMETERS
-        for value in request.args.getlist(parameter)
+        applications=filters.applications,
+        stages=filters.stages,
+        selected_stage=filters.selected_stage,
+        search=filters.search,
+        search_active=bool(filters.search),
+        result_count=len(filters.applications),
+        salary_min=filters.salary_min,
+        salary_max=filters.salary_max,
+        salary_min_input=filters.salary_min_input,
+        salary_max_input=filters.salary_max_input,
+        salary_error=filters.salary_error,
+        filter_query=filters.filter_query,
     )
 
 
 def _applications_url() -> str:
-    return url_for("applications.index", **_filter_query().to_dict())
+    return url_for("applications.index", **filter_query().to_dict())
 
 
 @bp.route("/applications/new", methods=["GET", "POST"])
@@ -151,7 +79,7 @@ def create() -> str | Response:
         form=form,
         is_edit=False,
         delete_form=None,
-        filter_query=_filter_query(),
+        filter_query=filter_query(),
     )
 
 
@@ -199,7 +127,7 @@ def edit(application_id: uuid.UUID) -> str | Response:
         form=form,
         is_edit=True,
         delete_form=DeleteApplicationForm(),
-        filter_query=_filter_query(),
+        filter_query=filter_query(),
     )
 
 
