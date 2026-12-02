@@ -4,7 +4,6 @@ from flask import (
     Blueprint,
     Response,
     abort,
-    current_app,
     flash,
     redirect,
     render_template,
@@ -17,6 +16,7 @@ from werkzeug.datastructures import MultiDict
 
 from ..forms import DeleteApplicationForm, JobApplicationForm
 from ..models import JobApplication, db
+from ..observability import mark_request_failure
 
 bp = Blueprint("applications", __name__)
 FILTER_PARAMETERS = ("q", "stage", "salary_min", "salary_max")
@@ -135,11 +135,11 @@ def create() -> str | Response:
         db.session.add(application)
         try:
             db.session.commit()
-        except IntegrityError:
+        except IntegrityError as error:
             db.session.rollback()
-            current_app.logger.warning(
-                "Failed to create a job application",
-                exc_info=True,
+            mark_request_failure(
+                "application_create_failed",
+                exception_type=type(error).__name__,
             )
             flash("Could not save the application. Please try again.", "error")
         else:
@@ -183,11 +183,11 @@ def edit(application_id: uuid.UUID) -> str | Response:
         application.stage = form.stage.data.strip()
         try:
             db.session.commit()
-        except IntegrityError:
+        except IntegrityError as error:
             db.session.rollback()
-            current_app.logger.warning(
-                "Failed to update a job application",
-                exc_info=True,
+            mark_request_failure(
+                "application_update_failed",
+                exception_type=type(error).__name__,
             )
             flash("Could not save the application. Please try again.", "error")
         else:
@@ -210,11 +210,11 @@ def delete(application_id: uuid.UUID) -> Response:
     db.session.delete(application)
     try:
         db.session.commit()
-    except IntegrityError:
+    except IntegrityError as error:
         db.session.rollback()
-        current_app.logger.warning(
-            "Failed to delete a job application",
-            exc_info=True,
+        mark_request_failure(
+            "application_delete_failed",
+            exception_type=type(error).__name__,
         )
         flash("Could not delete the application. Please try again.", "error")
     else:

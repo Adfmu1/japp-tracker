@@ -1,6 +1,7 @@
+import logging
 import uuid
 
-from flask import Flask, render_template, request
+from flask import Flask, Response, g, render_template
 from flask_login import LoginManager
 from flask_migrate import Migrate
 from flask_wtf import CSRFProtect
@@ -8,6 +9,11 @@ from flask_wtf import CSRFProtect
 from .config import Config, get_config
 from .extensions import limiter
 from .models import User, db
+from .observability import (
+    configure_json_logging,
+    log_request_failure,
+    mark_request_failure,
+)
 from .routes.account import bp as account_bp
 from .routes.applications import bp as applications_bp
 from .routes.auth import bp as auth_bp
@@ -15,6 +21,12 @@ from .routes.main import bp as main_bp
 
 login_manager = LoginManager()
 csrf = CSRFProtect()
+
+
+class RequestAwareFlask(Flask):
+    def log_exception(self, exc_info: tuple) -> None:
+        """Defer safe exception logging until the response status is known."""
+        g.unhandled_exception_type = exc_info[0].__name__
 
 
 @login_manager.user_loader
@@ -26,8 +38,18 @@ def load_user(user_id: str) -> User | None:
 
 
 def create_app(config_object: type[Config] | None = None) -> Flask:
-    app = Flask(__name__)
+    app = RequestAwareFlask(__name__)
     app.config.from_object(config_object or get_config())
+    configure_json_logging(app)
+
+    @app.before_request
+    def assign_request_id() -> None:
+        g.request_id = uuid.uuid4().hex
+
+    @app.after_request
+    def add_request_id_and_log_failure(response: Response) -> Response:
+        response.headers["X-Request-ID"] = g.request_id
+        return log_request_failure(response)
 
     db.init_app(app)
     Migrate(app, db)
@@ -38,13 +60,7 @@ def create_app(config_object: type[Config] | None = None) -> Flask:
 
     @app.errorhandler(429)
     def ratelimit_handler(error: Exception) -> tuple[str, int]:
-        # Log the endpoint and address only; never the submitted username or
-        # any other request body, so breach records cannot leak credentials.
-        app.logger.warning(
-            "Rate limit exceeded on %s from %s",
-            request.endpoint,
-            request.remote_addr,
-        )
+        mark_request_failure("rate_limit_exceeded", level=logging.WARNING)
         return render_template("ratelimit.html"), 429
 
     # A process-local store cannot enforce limits across workers or survive a

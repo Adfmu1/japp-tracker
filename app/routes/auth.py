@@ -3,7 +3,6 @@ from urllib.parse import unquote, urljoin, urlsplit
 from flask import (
     Blueprint,
     Response,
-    current_app,
     flash,
     redirect,
     render_template,
@@ -16,6 +15,7 @@ from sqlalchemy.exc import IntegrityError
 from ..extensions import limiter, login_rate_limit_key
 from ..forms import LoginForm, RegistrationForm
 from ..models import User, db, verify_dummy_password
+from ..observability import mark_request_failure
 
 bp = Blueprint("auth", __name__)
 
@@ -106,12 +106,11 @@ def register() -> str | Response:
             db.session.add(user)
             try:
                 db.session.commit()
-            except IntegrityError:
+            except IntegrityError as error:
                 db.session.rollback()
-                current_app.logger.warning(
-                    "Registration conflict for username %r",
-                    username,
-                    exc_info=True,
+                mark_request_failure(
+                    "registration_failed",
+                    exception_type=type(error).__name__,
                 )
                 flash("Username or email already in use.", "error")
             else:

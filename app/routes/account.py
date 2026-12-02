@@ -4,7 +4,6 @@ from flask import (
     Blueprint,
     Response,
     abort,
-    current_app,
     flash,
     redirect,
     render_template,
@@ -22,6 +21,7 @@ from ..forms import (
     DeleteAccountForm,
 )
 from ..models import JobApplication, db
+from ..observability import mark_request_failure
 
 bp = Blueprint("account", __name__)
 
@@ -69,11 +69,11 @@ def delete() -> Response:
         )
         db.session.delete(user)
         db.session.commit()
-    except IntegrityError:
+    except IntegrityError as error:
         db.session.rollback()
-        current_app.logger.warning(
-            "Failed to delete account",
-            exc_info=True,
+        mark_request_failure(
+            "account_delete_failed",
+            exception_type=type(error).__name__,
         )
         flash("Could not delete your account. Please try again.", "error")
         return redirect(url_for("account.index"))
@@ -126,12 +126,11 @@ def edit(field: str) -> str | Response:
 
         try:
             db.session.commit()
-        except IntegrityError:
+        except IntegrityError as error:
             db.session.rollback()
-            current_app.logger.warning(
-                "Account update conflict for field %r",
-                field,
-                exc_info=True,
+            mark_request_failure(
+                "account_update_failed",
+                exception_type=type(error).__name__,
             )
             if value_attr is None:
                 flash("Could not update your password. Please try again.", "error")
