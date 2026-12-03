@@ -4,13 +4,17 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}Japp{% endblock %}</title>
+  <link rel="icon" type="image/png" href="{{ url_for('static', filename='logo.png') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css') }}">
 </head>
 <body class="min-h-screen bg-cream text-ink antialiased">
   <a class="skip-link" href="#main-content">Skip to main content</a>
   <header class="site-header border-b border-line bg-cream">
-    <div class="page-shell flex flex-wrap items-center justify-center gap-4 py-4">
-      <a class="brand-link" href="{{ url_for('main.index') }}">Japp</a>
+    <div class="page-shell flex flex-wrap items-center justify-start gap-4 py-4">
+      <a class="brand-link flex items-center gap-3" href="{{ url_for('main.index') }}">
+        <img class="brand-logo" src="{{ url_for('static', filename='logo.png') }}" alt="" width="50" height="50">
+        <span>Japp</span>
+      </a>
     </div>
   </header>
 

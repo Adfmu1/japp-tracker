@@ -88,10 +88,17 @@
 
   .brand-link {
     color: var(--color-forest-dark);
-    font-size: 2rem;
+    font-size: 2.5rem;
     font-weight: 800;
     letter-spacing: -0.06em;
     text-decoration: none;
+  }
+
+  .brand-logo {
+    display: block;
+    width: 3.125rem;
+    height: 3.125rem;
+    object-fit: contain;
   }
 
   .skip-link {

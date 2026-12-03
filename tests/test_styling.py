@@ -26,6 +26,20 @@ def test_base_template_has_accessible_navigation_and_skip_link():
     assert 'aria-label="Main navigation"' in template
 
 
+def test_base_template_uses_logo_as_favicon_and_left_aligned_brand():
+    template = (ROOT / "app/templates/base.html").read_text()
+    css = (ROOT / "app/static/css/input.css").read_text()
+
+    assert 'rel="icon"' in template
+    assert "filename='logo.png'" in template
+    assert 'class="page-shell flex flex-wrap items-center justify-start' in template
+    assert 'class="brand-link flex items-center gap-3"' in template
+    assert 'alt=""' in template
+    assert 'width="50" height="50"' in template
+    assert "font-size: 2.5rem" in css
+    assert "width: 3.125rem" in css
+
+
 def test_tailwind_build_contains_responsive_utility_classes():
     css = (ROOT / "app/static/css/app.css").read_text()
 
