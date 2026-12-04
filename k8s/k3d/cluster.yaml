@@ -1,0 +1,19 @@
+apiVersion: k3d.io/v1alpha5
+kind: Simple
+metadata:
+  name: japp
+servers: 1
+agents: 1
+ports:
+  - port: 18080:30080
+    nodeFilters:
+      - loadbalancer
+  - port: 18443:30443
+    nodeFilters:
+      - loadbalancer
+options:
+  k3d:
+    wait: true
+  kubeconfig:
+    updateDefaultKubeconfig: true
+    switchCurrentContext: true

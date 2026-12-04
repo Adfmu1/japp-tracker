@@ -1,0 +1,8 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: japp-config
+  namespace: japp
+data:
+  APP_ENV: local
+  RATELIMIT_STORAGE_URI: redis://redis:6379/0
