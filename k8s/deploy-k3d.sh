@@ -45,7 +45,7 @@ SOPS_AGE_KEY_FILE="$AGE_KEY_FILE" sops --decrypt "$SECRET_FILE" |
   kubectl apply -f -
 kubectl apply -f k8s/base/app-config.yaml
 
-kubectl apply -f k8s/base/database.yaml -f k8s/base/redis.yaml
+kubectl apply -f k8s/k3d/database.yaml -f k8s/base/redis.yaml
 kubectl -n japp rollout status statefulset/postgres --timeout=180s
 kubectl -n japp rollout status deployment/redis --timeout=120s
 
