@@ -1,8 +1,0 @@
-apiVersion: v1
-kind: ConfigMap
-metadata:
-  name: japp-config
-  namespace: japp
-data:
-  # Keep the non-production cookie mode until HTTPS is enabled.
-  APP_ENV: local
