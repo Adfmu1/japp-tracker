@@ -3,7 +3,6 @@ kind: Kustomization
 resources:
   - namespace.yaml
   - app-config.yaml
-  - database.yaml
   - redis.yaml
   - app.yaml
   - ingress.yaml
