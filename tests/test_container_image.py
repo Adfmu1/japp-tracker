@@ -25,7 +25,7 @@ def test_redis_client_is_pinned_for_shared_rate_limiting():
 
 
 def test_kubernetes_defines_single_persistent_postgres_and_headless_service():
-    database = (ROOT / "k8s/k3d/database.yaml").read_text()
+    database = (ROOT / "k8s/base/database.yaml").read_text()
 
     assert "kind: StatefulSet" in database
     assert "replicas: 1" in database
