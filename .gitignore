@@ -9,6 +9,12 @@ node_modules/
 
 .env
 .age.key
+infra/aws/.terraform/
+infra/aws/*.tfstate
+infra/aws/*.tfstate.*
+infra/aws/tfplan
+infra/aws/terraform.tfvars
+infra/aws/.keys/*.pem
 k8s/secrets.yaml
 k8s/secrets.plain.yaml
 
