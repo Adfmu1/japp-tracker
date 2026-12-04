@@ -7,9 +7,16 @@ from dotenv import load_dotenv
 load_dotenv()
 
 
+def get_database_url() -> str:
+    database_url = os.environ["DB_URL"]
+    if database_url.startswith("postgresql://"):
+        return database_url.replace("postgresql://", "postgresql+psycopg2://", 1)
+    return database_url
+
+
 class Config:
     SECRET_KEY = os.environ["SECRET_KEY"]
-    SQLALCHEMY_DATABASE_URI = os.environ["DB_URL"]
+    SQLALCHEMY_DATABASE_URI = get_database_url()
 
     SESSION_COOKIE_HTTPONLY = True
     SESSION_COOKIE_SAMESITE = "Lax"
