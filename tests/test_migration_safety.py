@@ -7,7 +7,9 @@ from sqlalchemy import create_engine, text
 
 from app.migration_safety import (
     MigrationClassificationError,
+    MigrationRevision,
     MigrationStateError,
+    apply_pending_migrations,
     create_migration_plan,
     inspect_migration_state,
 )
@@ -54,7 +56,7 @@ def test_no_pending_revisions_do_not_require_approval():
     assert plan.requires_approval is False
 
 
-def test_expand_revision_is_eligible_without_approval(tmp_path):
+def test_automatic_migration_plan_stops_at_contract_revision(tmp_path):
     scripts = _migration_directory(tmp_path)
     engine = create_engine("sqlite:///:memory:")
 
@@ -67,7 +69,65 @@ def test_expand_revision_is_eligible_without_approval(tmp_path):
     ]
     assert plan.requires_approval is True
     assert plan.automatically_runnable_revisions == ("a_expand",)
-    assert plan.expand_revisions == ("a_expand",)
+
+
+def test_unapproved_contract_migration_does_not_run():
+    plan = create_migration_plan(
+        [MigrationRevision("contract_1", "contract")]
+    )
+    targets = []
+
+    executed = apply_pending_migrations(plan, targets.append)
+
+    assert executed == ()
+    assert targets == []
+
+
+def test_unapproved_migration_runs_only_expand_prefix():
+    plan = create_migration_plan(
+        [
+            MigrationRevision("expand_1", "expand"),
+            MigrationRevision("contract_1", "contract"),
+            MigrationRevision("expand_2", "expand"),
+        ]
+    )
+    targets = []
+
+    executed = apply_pending_migrations(plan, targets.append)
+
+    assert executed == ("expand_1",)
+    assert targets == ["expand_1"]
+
+
+def test_approved_migration_runs_through_contract_revision():
+    plan = create_migration_plan(
+        [
+            MigrationRevision("expand_1", "expand"),
+            MigrationRevision("contract_1", "contract"),
+        ]
+    )
+    targets = []
+
+    executed = apply_pending_migrations(
+        plan,
+        targets.append,
+        contract_approved=True,
+    )
+
+    assert executed == ("expand_1", "contract_1")
+    assert targets == ["contract_1"]
+
+
+def test_no_pending_migrations_does_not_invoke_upgrade():
+    targets = []
+
+    executed = apply_pending_migrations(
+        create_migration_plan([]),
+        targets.append,
+    )
+
+    assert executed == ()
+    assert targets == []
 
 
 def test_database_at_head_has_no_pending_migrations(tmp_path):
