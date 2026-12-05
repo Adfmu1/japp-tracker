@@ -14,6 +14,7 @@ revision = '96cf824d5348'
 down_revision = None
 branch_labels = None
 depends_on = None
+deployment_classification = "expand"
 
 
 def upgrade():

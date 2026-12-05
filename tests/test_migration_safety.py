@@ -12,7 +12,6 @@ from app.migration_safety import (
     inspect_migration_state,
 )
 
-
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -35,7 +34,8 @@ def _migration_directory(tmp_path):
 
 
 def test_existing_migrations_have_supported_explicit_classifications():
-    config = Config(str(ROOT / "migrations" / "alembic.ini"))
+    config = Config()
+    config.set_main_option("script_location", str(ROOT / "migrations"))
     scripts = ScriptDirectory.from_config(config)
 
     plan = create_migration_plan(scripts.walk_revisions())
@@ -66,6 +66,7 @@ def test_expand_revision_is_eligible_without_approval(tmp_path):
         "b_contract",
     ]
     assert plan.requires_approval is True
+    assert plan.automatically_runnable_revisions == ("a_expand",)
     assert plan.expand_revisions == ("a_expand",)
 
 
@@ -103,8 +104,10 @@ def test_unclassified_or_unknown_revision_fails_closed(classification):
         create_migration_plan([revision])
 
 
-def test_database_state_failure_returns_non_sensitive_error():
-    scripts = _migration_directory(Path("unused-migrations"))
+def test_database_state_failure_returns_non_sensitive_error(tmp_path):
+    scripts = _migration_directory(tmp_path)
 
-    with pytest.raises(MigrationStateError, match="Unable to inspect database migration state"):
+    with pytest.raises(
+        MigrationStateError, match="Unable to inspect database migration state"
+    ):
         inspect_migration_state(object(), scripts)

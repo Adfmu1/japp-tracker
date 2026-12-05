@@ -1,1 +1,7 @@
 Single-database configuration for Flask.
+
+Every revision must set `deployment_classification` to `expand` for a
+backward-compatible additive change or `contract` for a destructive or
+incompatible change. Unclassified or unknown values fail closed in the AWS
+release pipeline. Expand revisions may run automatically; contract revisions
+require explicit reviewer approval before execution.
