@@ -4,9 +4,16 @@ metadata:
   name: japp
   namespace: japp
   annotations:
-    nginx.ingress.kubernetes.io/ssl-redirect: "false"
-spec:
-  ingressClassName: nginx
+    cert-manager.io/cluster-issuer: letsencrypt-prod
+    cert-manager.io/private-key-algorithm: RSA
+    cert-manager.io/private-key-size: "2048"
+    nginx.ingress.kubernetes.io/ssl-redirect: "true"
+  spec:
+    ingressClassName: nginx
+    tls:
+      - hosts:
+          - japp-tracker.duckdns.org
+        secretName: japp-tracker-tls
   rules:
     - host: japp-tracker.duckdns.org
       http:
