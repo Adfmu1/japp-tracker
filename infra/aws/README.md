@@ -1,38 +1,39 @@
-# AWS development deployment
+# AWS deployment
 
-This root module provisions the agreed low-cost development topology in
-`eu-central-1`:
+This directory is the Terraform root for the JApp AWS development deployment.
+It provisions a VPC, a single Ubuntu 24.04 `t3.medium` EC2 instance running
+single-node k0s, and a private PostgreSQL `db.t3.micro` RDS instance in
+`eu-central-1`.
 
-- one public Ubuntu 24.04 `t3.micro` instance running single-node k0s;
-- one private PostgreSQL RDS `db.t3.micro` instance;
-- one public subnet for the node and two private subnets for the RDS subnet
-  group;
-- SSH restricted to `admin_cidr`, HTTP open on port 80, and PostgreSQL
-  restricted to the EC2 security group.
+The root configuration is grouped by concern:
 
-Free-tier eligibility depends on the AWS account, region, current AWS offer,
-storage, and public IPv4 usage. Review the saved plan before applying it.
+- `network.tf` — VPC, subnets, routes, and security groups.
+- `compute.tf` — EC2 node, SSH key pair, and local private-key file.
+- `database.tf` — RDS subnet group, generated password, and PostgreSQL.
+- `variables.tf`, `outputs.tf`, and `versions.tf` — root inputs, outputs, and
+  provider constraints.
+- `cloud-init.yaml.tftpl` — first-boot k0s and ingress-nginx installation.
 
-## Prerequisites
+Terraform resource addresses remain in one root state. Do not move these
+resources into child modules without a reviewed state migration.
 
-1. Use a non-root AWS IAM identity with only the permissions needed to manage
-   this stack. Do not use the account root identity.
-2. Install Terraform 1.10+ and authenticate the AWS CLI with that identity.
-3. Confirm that `admin_cidr` is your current public IPv4 address with `/32`.
-4. Ensure the parent directory for `ssh_private_key_path` exists.
+## Access and prerequisites
 
-Create a local, ignored variable file:
+Install Terraform 1.10 or later, AWS CLI, Docker, `kubectl`, `helm`, and SSH.
+Use the authorized non-root AWS identity/profile for this deployment. The
+operator needs permission to manage this stack, including stopping, resizing,
+and starting the EC2 instance.
 
-```hcl
-admin_cidr = "91.150.213.25/32"
-```
+Set `admin_cidr` to the operator's current public IPv4 address with a `/32`
+mask. `infra/aws/terraform.tfvars.example` is a template; replace the example
+value before use. Keep the actual `terraform.tfvars` local and untracked.
 
-Save it as `terraform.tfvars` in this directory, or pass variables through
-`TF_VAR_*` environment variables.
+The Terraform-generated SSH private key is written under `infra/aws/.keys/`
+with mode `0600`. Never copy it into source control or expose its contents.
 
-## Safe Terraform workflow
+## Provision or update infrastructure
 
-Run from the repository root:
+Run commands from the repository root:
 
 ```bash
 mkdir -p infra/aws/.keys
@@ -43,28 +44,76 @@ terraform -chdir=infra/aws plan -var-file=terraform.tfvars -out=tfplan
 terraform -chdir=infra/aws show tfplan
 ```
 
-Stop and review the plan. Apply only the reviewed plan after explicit
+Inspect the complete saved plan, especially instance replacements, database
+changes, and destroys. Apply only that exact reviewed plan after explicit
 approval:
 
 ```bash
 terraform -chdir=infra/aws apply tfplan
 ```
 
-The generated private key is written to `infra/aws/.keys/` with mode `0600`.
-Terraform state contains the RDS password and private key material, so keep
-the state local and protected until a remote encrypted backend is deliberately
-configured.
+Do not apply a stale plan; create and review a fresh one. Terraform state and
+saved plans are local and sensitive. State contains database credentials and
+private-key material. Keep both out of Git and restrict local file access.
 
-## Application deployment
+## Deploy the application
 
-After applying Terraform, export the DuckDNS token without placing it in a
-file tracked by Git:
+The first-boot script installs k0s and ingress-nginx. It does **not** install
+cert-manager. Install cert-manager and wait for its workloads to become
+available before applying the AWS Kubernetes overlay, which contains a
+`ClusterIssuer` and TLS-configured Ingress:
+
+```bash
+helm repo add jetstack https://charts.jetstack.io
+helm repo update
+helm upgrade --install cert-manager jetstack/cert-manager \
+  --namespace cert-manager \
+  --create-namespace \
+  --version v1.18.1 \
+  --set crds.enabled=true \
+  --wait \
+  --timeout 5m
+```
+
+Provide the DuckDNS token through the environment, not a tracked file, then
+deploy:
 
 ```bash
 export DUCKDNS_TOKEN='your-token'
 ./scripts/deploy-aws.sh
 ```
 
-The script builds the image locally, transfers it over SSH, runs the database
-migration, applies the `k8s/aws` overlay, and updates
-`japp-tracker.duckdns.org`. It does not configure HTTPS.
+The script builds and transfers the application image over SSH, creates the
+application Secret from Terraform outputs, runs the database migration, applies
+`k8s/aws`, and updates the DuckDNS record to the current EC2 public IP.
+`DUCKDNS_TOKEN` and database credentials must not be printed or committed.
+
+The AWS overlay requests a production Let's Encrypt certificate for
+`japp-tracker.duckdns.org` using cert-manager's HTTP-01 solver. DNS must resolve
+to the current EC2 public IP and inbound TCP ports 80 and 443 must be reachable.
+Issuance can take a few minutes after DNS updates.
+
+Verify certificate issuance and HTTPS:
+
+```bash
+ssh -i infra/aws/.keys/japp-tracker-aws.pem ubuntu@"$(terraform -chdir=infra/aws output -raw public_ip)" \
+  'sudo k0s kubectl -n japp get certificate japp-tracker-tls'
+curl --fail --show-error --silent https://japp-tracker.duckdns.org/
+```
+
+The certificate should report `READY=True`; `curl` should succeed without
+disabling certificate verification. Ingress routing is hostname-based, so
+requests to the raw IP do not match the application host rule.
+
+## Operational notes
+
+- The EC2 instance has a public IP; an in-place stop/start resize can change it.
+  The deployment script updates DuckDNS, but allow for DNS propagation.
+- SSH is restricted by `admin_cidr`; HTTP and HTTPS are public. PostgreSQL is
+  private and accepts traffic only from the EC2 security group.
+- RDS backup retention is disabled and deletion snapshots are skipped in this
+  development configuration. Keep independent backups before relying on the
+  database for durable data.
+- The Terraform `prevent_destroy` lifecycle guard protects the RDS instance
+  from Terraform-planned destruction while the resource remains configured; it
+  is not a backup or protection against out-of-band deletion.
