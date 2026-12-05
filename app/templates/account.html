@@ -46,12 +46,12 @@
       <p class="mt-2 text-sm leading-6 text-muted">This permanently deletes your account and all of your job applications. This cannot be undone.</p>
       <details class="delete-disclosure mt-5">
         <summary class="button button-danger">Continue to account deletion</summary>
-        <form class="mt-5 border-t border-coral/30 pt-5" method="post" action="{{ url_for('account.delete') }}">
+        <form class="mt-5 border-t border-coral/30 pt-5" method="post" action="{{ url_for('account.delete') }}" autocomplete="off">
           {{ delete_form.hidden_tag() }}
           <p class="mb-4 text-sm text-muted">Enter your current password to confirm this permanent action.</p>
           <div class="form-field">
             {{ delete_form.password.label(class_="field-label") }}
-            {{ delete_form.password(autocomplete="current-password", class_="form-control", aria_describedby="delete-password-errors") }}
+            {{ delete_form.password(autocomplete="off", class_="form-control", aria_describedby="delete-password-errors") }}
             <div id="delete-password-errors">
               {% for error in delete_form.password.errors %}
                 <p class="field-error" role="alert">{{ error }}</p>

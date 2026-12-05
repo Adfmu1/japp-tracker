@@ -10,7 +10,7 @@
     <a class="button button-primary self-start sm:self-auto" href="{{ url_for('applications.create', **filter_query.to_dict()) }}">Add application</a>
   </div>
 
-  <form class="filter-panel" method="get" action="{{ url_for('applications.index') }}" aria-label="Filter applications">
+  <form class="filter-panel" method="get" action="{{ url_for('applications.index') }}" aria-label="Filter applications" autocomplete="off">
     <div class="filter-grid">
       <div class="form-field filter-search">
         <label class="field-label" for="application-search">Search applications</label>

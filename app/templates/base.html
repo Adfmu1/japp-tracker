@@ -23,7 +23,7 @@
     {% if current_user.is_authenticated %}
       <a class="nav-link" href="{{ url_for('applications.index') }}">My applications</a>
       <a class="nav-link" href="{{ url_for('account.index') }}">Account</a>
-      <form method="post" action="{{ url_for('auth.logout') }}" class="ml-auto">
+      <form method="post" action="{{ url_for('auth.logout') }}" class="ml-auto" autocomplete="off">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <button class="button button-quiet" type="submit">Log out</button>
       </form>
