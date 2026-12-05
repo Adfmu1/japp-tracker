@@ -1,14 +1,16 @@
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
+from enum import StrEnum
 
 from alembic.runtime.migration import MigrationContext
 from alembic.script import Script, ScriptDirectory
 from alembic.util.exc import CommandError
 from sqlalchemy.exc import SQLAlchemyError
 
-EXPAND = "expand"
-CONTRACT = "contract"
-SUPPORTED_CLASSIFICATIONS = {EXPAND, CONTRACT}
+
+class MigrationClassification(StrEnum):
+    EXPAND = "expand"
+    CONTRACT = "contract"
 
 
 class MigrationClassificationError(ValueError):
@@ -22,7 +24,7 @@ class MigrationStateError(RuntimeError):
 @dataclass(frozen=True)
 class MigrationRevision:
     revision: str
-    classification: str
+    classification: MigrationClassification
 
 
 @dataclass(frozen=True)
@@ -33,7 +35,7 @@ class MigrationPlan:
     def automatically_runnable_revisions(self) -> tuple[str, ...]:
         revisions = []
         for revision in self.pending_revisions:
-            if revision.classification == CONTRACT:
+            if revision.classification == MigrationClassification.CONTRACT:
                 break
             revisions.append(revision.revision)
         return tuple(revisions)
@@ -43,7 +45,7 @@ class MigrationPlan:
         return tuple(
             revision.revision
             for revision in self.pending_revisions
-            if revision.classification == CONTRACT
+            if revision.classification == MigrationClassification.CONTRACT
         )
 
     @property
@@ -54,20 +56,18 @@ class MigrationPlan:
 def create_migration_plan(revisions: Iterable[Script]) -> MigrationPlan:
     pending_revisions = []
     for revision in revisions:
-        classification = getattr(revision, "deployment_classification", None)
-        if classification is None:
-            classification = getattr(revision, "classification", None)
-        if classification is None:
-            classification = getattr(
-                getattr(revision, "module", None),
-                "deployment_classification",
-                None,
-            )
-        if classification not in SUPPORTED_CLASSIFICATIONS:
+        raw_classification = getattr(
+            getattr(revision, "module", None),
+            "deployment_classification",
+            None,
+        )
+        try:
+            classification = MigrationClassification(raw_classification)
+        except (TypeError, ValueError):
             raise MigrationClassificationError(
                 f"Migration {revision.revision} has a missing or unsupported "
                 "deployment classification."
-            )
+            ) from None
         pending_revisions.append(
             MigrationRevision(
                 revision=revision.revision,

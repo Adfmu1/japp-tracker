@@ -6,7 +6,9 @@ from alembic.script import ScriptDirectory
 from sqlalchemy import create_engine, text
 
 from app.migration_safety import (
+    MigrationClassification,
     MigrationClassificationError,
+    MigrationPlan,
     MigrationRevision,
     MigrationStateError,
     apply_pending_migrations,
@@ -44,7 +46,7 @@ def test_existing_migrations_have_supported_explicit_classifications():
 
     assert len(plan.pending_revisions) == 2
     assert all(
-        revision.classification in {"expand", "contract"}
+        isinstance(revision.classification, MigrationClassification)
         for revision in plan.pending_revisions
     )
 
@@ -72,7 +74,9 @@ def test_automatic_migration_plan_stops_at_contract_revision(tmp_path):
 
 
 def test_unapproved_contract_migration_does_not_run():
-    plan = create_migration_plan([MigrationRevision("contract_1", "contract")])
+    plan = MigrationPlan(
+        (MigrationRevision("contract_1", MigrationClassification.CONTRACT),)
+    )
     targets = []
 
     executed = apply_pending_migrations(plan, targets.append)
@@ -82,12 +86,12 @@ def test_unapproved_contract_migration_does_not_run():
 
 
 def test_unapproved_migration_runs_only_expand_prefix():
-    plan = create_migration_plan(
-        [
-            MigrationRevision("expand_1", "expand"),
-            MigrationRevision("contract_1", "contract"),
-            MigrationRevision("expand_2", "expand"),
-        ]
+    plan = MigrationPlan(
+        (
+            MigrationRevision("expand_1", MigrationClassification.EXPAND),
+            MigrationRevision("contract_1", MigrationClassification.CONTRACT),
+            MigrationRevision("expand_2", MigrationClassification.EXPAND),
+        )
     )
     targets = []
 
@@ -98,11 +102,11 @@ def test_unapproved_migration_runs_only_expand_prefix():
 
 
 def test_approved_migration_runs_through_contract_revision():
-    plan = create_migration_plan(
-        [
-            MigrationRevision("expand_1", "expand"),
-            MigrationRevision("contract_1", "contract"),
-        ]
+    plan = MigrationPlan(
+        (
+            MigrationRevision("expand_1", MigrationClassification.EXPAND),
+            MigrationRevision("contract_1", MigrationClassification.CONTRACT),
+        )
     )
     targets = []
 
@@ -155,7 +159,14 @@ def test_unclassified_or_unknown_revision_fails_closed(classification):
     revision = type(
         "Revision",
         (),
-        {"revision": "bad_revision", "deployment_classification": classification},
+        {
+            "revision": "bad_revision",
+            "module": type(
+                "MigrationModule",
+                (),
+                {"deployment_classification": classification},
+            )(),
+        },
     )()
 
     with pytest.raises(MigrationClassificationError, match="bad_revision"):
