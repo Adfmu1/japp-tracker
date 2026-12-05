@@ -1,4 +1,4 @@
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 
 from alembic.runtime.migration import MigrationContext
@@ -39,14 +39,6 @@ class MigrationPlan:
         return tuple(revisions)
 
     @property
-    def expand_revisions(self) -> tuple[str, ...]:
-        return tuple(
-            revision.revision
-            for revision in self.pending_revisions
-            if revision.classification == EXPAND
-        )
-
-    @property
     def contract_revisions(self) -> tuple[str, ...]:
         return tuple(
             revision.revision
@@ -63,6 +55,8 @@ def create_migration_plan(revisions: Iterable[Script]) -> MigrationPlan:
     pending_revisions = []
     for revision in revisions:
         classification = getattr(revision, "deployment_classification", None)
+        if classification is None:
+            classification = getattr(revision, "classification", None)
         if classification is None:
             classification = getattr(
                 getattr(revision, "module", None),
@@ -89,9 +83,11 @@ def inspect_migration_state(
 ) -> MigrationPlan:
     try:
         current_heads = MigrationContext.configure(connection).get_current_heads()
-        lower_revision = list(current_heads) or "base"
+        current_revisions = list(current_heads) or "base"
         pending_revisions = list(
-            reversed(list(script_directory.iterate_revisions("heads", lower_revision)))
+            reversed(
+                list(script_directory.iterate_revisions("heads", current_revisions))
+            )
         )
     except (AttributeError, CommandError, SQLAlchemyError, TypeError, ValueError):
         raise MigrationStateError(
@@ -99,3 +95,23 @@ def inspect_migration_state(
         ) from None
 
     return create_migration_plan(pending_revisions)
+
+
+def apply_pending_migrations(
+    plan: MigrationPlan,
+    upgrade_to: Callable[[str], None],
+    *,
+    contract_approved: bool = False,
+) -> tuple[str, ...]:
+    if plan.requires_approval and contract_approved:
+        revisions_to_apply = tuple(
+            revision.revision for revision in plan.pending_revisions
+        )
+    else:
+        revisions_to_apply = plan.automatically_runnable_revisions
+
+    if not revisions_to_apply:
+        return ()
+
+    upgrade_to(revisions_to_apply[-1])
+    return revisions_to_apply

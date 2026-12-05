@@ -72,9 +72,7 @@ def test_automatic_migration_plan_stops_at_contract_revision(tmp_path):
 
 
 def test_unapproved_contract_migration_does_not_run():
-    plan = create_migration_plan(
-        [MigrationRevision("contract_1", "contract")]
-    )
+    plan = create_migration_plan([MigrationRevision("contract_1", "contract")])
     targets = []
 
     executed = apply_pending_migrations(plan, targets.append)
