@@ -1,8 +1,20 @@
 from pathlib import Path
+import re
 
 from app import create_app
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+def test_all_forms_disable_browser_autocomplete():
+    templates = (ROOT / "app/templates").glob("*.html")
+
+    for template_path in templates:
+        template = template_path.read_text()
+        for form_tag in re.findall(r"<form\b[^>]*>", template):
+            assert re.search(r'\bautocomplete=["\']off["\']', form_tag), (
+                f"{template_path.name} form lacks autocomplete=off: {form_tag}"
+            )
 
 
 def test_base_template_loads_built_stylesheet():

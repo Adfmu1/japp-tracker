@@ -8,12 +8,12 @@
     <h1 class="page-heading mt-2">Create your account</h1>
   </div>
 
-  <form class="panel panel-spacious max-w-xl" method="post" action="{{ url_for('auth.register') }}">
+  <form class="panel panel-spacious max-w-xl" method="post" action="{{ url_for('auth.register') }}" autocomplete="off">
     {{ form.hidden_tag() }}
 
     <div class="form-field">
       {{ form.username.label(class_="field-label") }}
-      {{ form.username(maxlength=40, class_="form-control", autocomplete="username") }}
+      {{ form.username(maxlength=40, class_="form-control", autocomplete="off") }}
     </div>
     {% for error in form.username.errors %}
       <p>{{ error }}</p>
@@ -21,7 +21,7 @@
 
     <div class="form-field">
       {{ form.email.label(class_="field-label") }}
-      {{ form.email(maxlength=80, class_="form-control", autocomplete="email") }}
+      {{ form.email(maxlength=80, class_="form-control", autocomplete="off") }}
     </div>
     {% for error in form.email.errors %}
       <p>{{ error }}</p>
@@ -29,7 +29,7 @@
 
     <div class="form-field">
       {{ form.password.label(class_="field-label") }}
-      {{ form.password(class_="form-control", autocomplete="new-password") }}
+      {{ form.password(class_="form-control", autocomplete="off") }}
     </div>
     {% for error in form.password.errors %}
       <p>{{ error }}</p>
@@ -37,7 +37,7 @@
 
     <div class="form-field">
       {{ form.confirm_password.label(class_="field-label") }}
-      {{ form.confirm_password(class_="form-control", autocomplete="new-password") }}
+      {{ form.confirm_password(class_="form-control", autocomplete="off") }}
     </div>
     {% for error in form.confirm_password.errors %}
       <p>{{ error }}</p>
