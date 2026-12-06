@@ -145,14 +145,6 @@
     box-shadow: 0 3px 8px rgb(25 53 45 / 19%);
   }
 
-  .site-nav .button {
-    box-shadow: 0 2px 6px rgb(25 53 45 / 15%);
-  }
-
-  .site-nav .button:hover {
-    box-shadow: 0 3px 8px rgb(25 53 45 / 22%);
-  }
-
   .page-title {
     color: var(--color-forest-dark);
     font-size: clamp(2.4rem, 7vw, 4.5rem);
@@ -231,11 +223,17 @@
     line-height: 1.25;
     text-align: center;
     text-decoration: none;
-    transition: background-color 140ms ease, border-color 140ms ease, transform 140ms ease;
+    box-shadow: 0 2px 6px rgb(25 53 45 / 15%);
+    transition:
+      background-color 140ms ease,
+      border-color 140ms ease,
+      transform 140ms ease,
+      box-shadow 140ms ease;
   }
 
   .button:hover {
     transform: translateY(-1px);
+    box-shadow: 0 3px 8px rgb(25 53 45 / 22%);
   }
 
   .button-primary {
