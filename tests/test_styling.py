@@ -89,7 +89,7 @@ def test_about_page_centers_description_and_shows_secure_github_link():
     assert re.search(r'target="_blank"\s+rel="noopener noreferrer"', html)
     assert re.search(
         r'<a\b[^>]*class="[^"]*\bunderline\b[^"]*\bdecoration-fuchsia-700\b[^"]*"[^>]*>'
-        r'GitHub profile</a>',
+        r"GitHub profile</a>",
         html,
     )
 
