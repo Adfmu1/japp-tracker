@@ -9,7 +9,7 @@
     <p class="mt-2 text-muted">Your current password helps keep account changes secure.</p>
   </div>
 
-  <form class="panel panel-spacious max-w-2xl" method="post">
+  <form class="panel panel-spacious max-w-2xl" method="post" autocomplete="off">
     {{ form.hidden_tag() }}
 
     {% if field == "username" %}
@@ -33,7 +33,7 @@
     {% if field == "password" %}
       <div class="form-field">
         {{ form.current_password.label(class_="field-label") }}
-        {{ form.current_password(class_="form-control", autocomplete="current-password") }}
+        {{ form.current_password(class_="form-control", autocomplete="off") }}
       </div>
       {% for error in form.current_password.errors %}
         <p>{{ error }}</p>
@@ -41,7 +41,7 @@
 
       <div class="form-field">
         {{ form.password.label(class_="field-label") }}
-        {{ form.password(class_="form-control", autocomplete="new-password") }}
+        {{ form.password(class_="form-control", autocomplete="off") }}
       </div>
       {% for error in form.password.errors %}
         <p>{{ error }}</p>
@@ -49,7 +49,7 @@
 
       <div class="form-field">
         {{ form.confirm_password.label(class_="field-label") }}
-        {{ form.confirm_password(class_="form-control", autocomplete="new-password") }}
+        {{ form.confirm_password(class_="form-control", autocomplete="off") }}
       </div>
       {% for error in form.confirm_password.errors %}
         <p>{{ error }}</p>
@@ -57,7 +57,7 @@
     {% else %}
       <div class="form-field">
         {{ form.password.label(class_="field-label") }}
-        {{ form.password(class_="form-control", autocomplete="current-password") }}
+        {{ form.password(class_="form-control", autocomplete="off") }}
       </div>
       {% for error in form.password.errors %}
         <p>{{ error }}</p>
