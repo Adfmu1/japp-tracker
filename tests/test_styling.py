@@ -38,7 +38,6 @@ def test_base_template_has_accessible_navigation_and_skip_link():
     assert 'aria-label="Main navigation"' in template
 
 
-
 def test_base_template_shows_about_link_and_has_no_footer():
     app = create_app()
 
@@ -65,6 +64,7 @@ def test_about_page_centers_description_and_shows_secure_github_link():
     ) in " ".join(html.split())
     assert 'href="https://github.com/adfmu1"' in html
     assert re.search(r'target="_blank"\s+rel="noopener noreferrer"', html)
+
 
 def test_base_template_uses_logo_as_favicon_and_left_aligned_brand():
     template = (ROOT / "app/templates/base.html").read_text()
