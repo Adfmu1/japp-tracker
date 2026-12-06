@@ -40,6 +40,21 @@ def test_base_template_shows_about_link_and_has_no_footer():
     assert "<footer" not in html
 
 
+def test_shared_buttons_have_consistent_default_and_hover_shadows():
+    source_css = (ROOT / "app/static/css/input.css").read_text()
+    built_css = (ROOT / "app/static/css/app.css").read_text()
+
+    assert "box-shadow: 0 2px 6px rgb(25 53 45 / 15%)" in source_css
+    assert "box-shadow: 0 3px 8px rgb(25 53 45 / 22%)" in source_css
+    assert "box-shadow 140ms ease" in source_css
+    assert ".button{cursor:pointer" in built_css
+    assert "box-shadow:0 2px 6px #19352d26" in built_css
+    assert (
+        ".button:hover{transform:translateY(-1px);box-shadow:0 3px 8px #19352d38}"
+        in built_css
+    )
+
+
 def test_about_page_centers_description_and_shows_secure_github_link():
     response = create_app().test_client().get("/about")
     html = response.get_data(as_text=True)
