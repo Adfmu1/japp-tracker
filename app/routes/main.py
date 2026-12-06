@@ -28,6 +28,11 @@ def index() -> str:
     return render_template("index.html")
 
 
+@bp.get("/about")
+def about() -> str:
+    return render_template("about.html")
+
+
 @bp.get("/index")
 def index_alias() -> Response:
     return redirect(url_for("main.index"), code=301)
