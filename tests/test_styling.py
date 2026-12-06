@@ -1,3 +1,4 @@
+import re
 from pathlib import Path
 
 from app import create_app
@@ -25,6 +26,34 @@ def test_base_template_has_accessible_navigation_and_skip_link():
     assert '<nav class="page-shell site-nav' in template
     assert 'aria-label="Main navigation"' in template
 
+
+
+def test_base_template_shows_about_link_and_has_no_footer():
+    app = create_app()
+
+    with app.test_request_context("/"):
+        html = app.jinja_env.get_template("base.html").render(
+            current_user=type("AnonymousUser", (), {"is_authenticated": False})(),
+            get_flashed_messages=lambda **_: [],
+        )
+
+    assert html.index('href="/about"') < html.index('href="/login"')
+    assert "<footer" not in html
+
+
+def test_about_page_centers_description_and_shows_secure_github_link():
+    response = create_app().test_client().get("/about")
+    html = response.get_data(as_text=True)
+
+    assert response.status_code == 200
+    assert "About Japp" in html
+    assert "text-center" in html
+    assert (
+        "Japp helps you keep track of your job applications, organize opportunity "
+        "details, and follow each application’s progress in one place."
+    ) in " ".join(html.split())
+    assert 'href="https://github.com/adfmu1"' in html
+    assert re.search(r'target="_blank"\s+rel="noopener noreferrer"', html)
 
 def test_base_template_uses_logo_as_favicon_and_left_aligned_brand():
     template = (ROOT / "app/templates/base.html").read_text()
