@@ -13,6 +13,7 @@ infra/aws/.terraform/
 infra/aws/*.tfstate
 infra/aws/*.tfstate.*
 infra/aws/tfplan
+infra/aws/tfplan*
 infra/aws/terraform.tfvars
 infra/aws/.keys/*.pem
 k8s/secrets.yaml

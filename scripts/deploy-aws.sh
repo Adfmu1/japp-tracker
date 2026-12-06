@@ -3,6 +3,16 @@ set -euo pipefail
 
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 TF_DIR="$ROOT/infra/aws"
+CONTRACT_APPROVED=false
+if [[ "${1:-}" == "--approve-contract-migrations" && $# -eq 1 ]]; then
+  CONTRACT_APPROVED=true
+elif (($# > 0)); then
+  printf 'Usage: %s [--approve-contract-migrations]\n' "$0" >&2
+  exit 2
+fi
+
+: "${DUCKDNS_TOKEN:?Set DUCKDNS_TOKEN in the environment; it is never stored by this script}"
+
 KEY_PATH="$(terraform -chdir="$TF_DIR" output -raw ssh_private_key_path)"
 PUBLIC_IP="$(terraform -chdir="$TF_DIR" output -raw public_ip)"
 DB_ENDPOINT="$(terraform -chdir="$TF_DIR" output -raw db_endpoint)"
@@ -10,11 +20,33 @@ DB_PASSWORD="$(terraform -chdir="$TF_DIR" output -raw db_password)"
 DB_USERNAME="$(terraform -chdir="$TF_DIR" output -raw db_username)"
 DB_NAME="$(terraform -chdir="$TF_DIR" output -raw db_name)"
 
-: "${DUCKDNS_TOKEN:?Set DUCKDNS_TOKEN in the environment; it is never stored by this script}"
-
 SSH=(ssh -i "$KEY_PATH" -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new "ubuntu@$PUBLIC_IP")
-SECRET_KEY="$(openssl rand -hex 32)"
-DB_URL="postgresql://${DB_USERNAME}:${DB_PASSWORD}@${DB_ENDPOINT}:5432/${DB_NAME}"
+SECRET_FILE="$(mktemp)"
+TOKEN_FILE="$(mktemp)"
+chmod 600 "$SECRET_FILE"
+chmod 600 "$TOKEN_FILE"
+printf '%s' "$DUCKDNS_TOKEN" >"$TOKEN_FILE"
+cleanup() {
+  rm -f "$SECRET_FILE" "$TOKEN_FILE"
+}
+trap cleanup EXIT
+
+DB_URL="$(
+  DB_USERNAME="$DB_USERNAME" \
+    DB_PASSWORD="$DB_PASSWORD" \
+    DB_ENDPOINT="$DB_ENDPOINT" \
+    DB_NAME="$DB_NAME" \
+    python3 -c '
+from os import environ
+from urllib.parse import quote
+
+username = quote(environ["DB_USERNAME"], safe="")
+password = quote(environ["DB_PASSWORD"], safe="")
+endpoint = environ["DB_ENDPOINT"]
+database = quote(environ["DB_NAME"], safe="")
+print(f"postgresql://{username}:{password}@{endpoint}:5432/{database}")
+'
+)"
 
 docker build --tag japp-tracker:aws "$ROOT"
 docker save japp-tracker:aws | "${SSH[@]}" 'sudo k0s ctr images import -'
@@ -22,23 +54,106 @@ docker save japp-tracker:aws | "${SSH[@]}" 'sudo k0s ctr images import -'
 tar -C "$ROOT" -cf - k8s/base k8s/aws | "${SSH[@]}" 'sudo mkdir -p /tmp/japp-tracker && sudo tar -xf - -C /tmp/japp-tracker'
 "${SSH[@]}" 'sudo k0s kubectl apply -f /tmp/japp-tracker/k8s/base/namespace.yaml'
 
+SECRET_KEY_B64="$("${SSH[@]}" \
+  "sudo k0s kubectl -n japp get secret japp-secrets --ignore-not-found -o jsonpath='{.data.SECRET_KEY}'")"
+if [[ -n "$SECRET_KEY_B64" ]]; then
+  SECRET_KEY="$(printf '%s' "$SECRET_KEY_B64" | base64 --decode)"
+else
+  SECRET_KEY="$(openssl rand -hex 32)"
+fi
+
+printf 'SECRET_KEY=%s\nDB_URL=%s\nCONTRACT_MIGRATION_APPROVED=%s\n' \
+  "$SECRET_KEY" "$DB_URL" "$CONTRACT_APPROVED" >"$SECRET_FILE"
 kubectl_secret="$(
   kubectl create secret generic japp-secrets \
     --namespace japp \
-    --from-literal=SECRET_KEY="$SECRET_KEY" \
-    --from-literal=DB_URL="$DB_URL" \
+    --from-env-file="$SECRET_FILE" \
     --dry-run=client \
     --output=yaml
 )"
 printf '%s\n' "$kubectl_secret" | "${SSH[@]}" 'sudo k0s kubectl apply -f -'
+unset DB_URL DB_PASSWORD DB_USERNAME SECRET_KEY SECRET_KEY_B64 kubectl_secret
 "${SSH[@]}" 'sudo k0s kubectl apply -f /tmp/japp-tracker/k8s/base/app-config.yaml'
 MIGRATION_JOB="$("${SSH[@]}" \
   "sed 's#japp-tracker:0.1.0#japp-tracker:aws#g' /tmp/japp-tracker/k8s/base/migration-job.yaml | sudo k0s kubectl create -f - -o name")"
-"${SSH[@]}" "sudo k0s kubectl -n japp wait --for=condition=complete ${MIGRATION_JOB#job/} --timeout=5m"
-"${SSH[@]}" 'sudo k0s kubectl apply -k /tmp/japp-tracker/k8s/aws'
+if ! "${SSH[@]}" \
+  "sudo k0s kubectl -n japp wait --for=condition=complete ${MIGRATION_JOB#job/} --timeout=5m"; then
+  printf 'Migration job failed. Permitted expansion revisions may already have been applied; database changes are never automatically reversed. Check the job output securely before retrying.\n' >&2
+  exit 1
+fi
 
-curl --fail --silent --show-error \
-  "https://www.duckdns.org/update?domains=japp-tracker&token=${DUCKDNS_TOKEN}&ip=${PUBLIC_IP}" \
-  --output /dev/null
+PREVIOUS_IMAGE="$("${SSH[@]}" \
+  "sudo k0s kubectl -n japp get deployment japp -o jsonpath='{.spec.template.spec.containers[?(@.name==\"app\")].image}'")"
+if [[ -z "$PREVIOUS_IMAGE" ]]; then
+  printf 'Unable to determine deployed application image for rollback.\n' >&2
+  exit 1
+fi
 
-printf 'Application deployed at http://japp-tracker.duckdns.org\n'
+restore_previous_image() {
+  local restore_failed=0
+  printf 'Application rollout or public health check failed; restoring previous app image.\n' >&2
+  if ! "${SSH[@]}" \
+    "sudo k0s kubectl -n japp set image deployment/japp app=${PREVIOUS_IMAGE}" >&2; then
+    restore_failed=1
+  fi
+  if ! "${SSH[@]}" \
+    'sudo k0s kubectl -n japp rollout status deployment/japp --timeout=5m' >&2; then
+    restore_failed=1
+  fi
+  local restored_image
+  if ! restored_image="$("${SSH[@]}" \
+    "sudo k0s kubectl -n japp get deployment japp -o jsonpath='{.spec.template.spec.containers[?(@.name==\"app\")].image}'")" ||
+    [[ "$restored_image" != "$PREVIOUS_IMAGE" ]]; then
+    restore_failed=1
+  fi
+  if ! curl --fail --silent \
+    --retry 5 \
+    --retry-delay 2 \
+    --retry-max-time 30 \
+    --max-time 10 \
+    "https://japp-tracker.duckdns.org/healthz" \
+    --output /dev/null; then
+    restore_failed=1
+  fi
+  if ((restore_failed)); then
+    printf 'Previous application image restoration failed; manual recovery is required.\n' >&2
+  else
+    printf 'Previous application image restored and verified.\n' >&2
+  fi
+  return 1
+}
+
+if ! "${SSH[@]}" 'sudo k0s kubectl apply -k /tmp/japp-tracker/k8s/aws'; then
+  restore_previous_image
+fi
+
+if ! "${SSH[@]}" \
+  'sudo k0s kubectl -n japp rollout restart deployment/japp'; then
+  restore_previous_image
+fi
+
+if ! "${SSH[@]}" 'sudo k0s kubectl -n japp rollout status deployment/japp --timeout=5m'; then
+  restore_previous_image
+fi
+
+if ! curl --fail --silent \
+  --get \
+  --data-urlencode "domains=japp-tracker" \
+  --data-urlencode "token@${TOKEN_FILE}" \
+  --data-urlencode "ip=${PUBLIC_IP}" \
+  "https://www.duckdns.org/update" \
+  --output /dev/null; then
+  restore_previous_image
+fi
+
+if ! curl --fail --silent \
+  --retry 5 \
+  --retry-delay 2 \
+  --retry-max-time 30 \
+  --max-time 10 \
+  "https://japp-tracker.duckdns.org/healthz" \
+  --output /dev/null; then
+  restore_previous_image
+fi
+
+printf 'Application deployed at https://japp-tracker.duckdns.org\n'

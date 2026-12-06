@@ -83,10 +83,29 @@ export DUCKDNS_TOKEN='your-token'
 ./scripts/deploy-aws.sh
 ```
 
-The script builds and transfers the application image over SSH, creates the
-application Secret from Terraform outputs, runs the database migration, applies
-`k8s/aws`, and updates the DuckDNS record to the current EC2 public IP.
-`DUCKDNS_TOKEN` and database credentials must not be printed or committed.
+The script builds and transfers the `japp-tracker:aws` image over SSH, preserves
+the existing application secret key when possible, creates the application
+Secret from Terraform outputs, runs the classified migration job, applies
+`k8s/aws`, updates DuckDNS, and verifies HTTPS health. Expand migrations can run
+automatically. If a pending contract/destructive migration exists, the job first
+applies only the permitted expansion prefix and then stops. Review the migration
+and database state before explicitly approving a rerun:
+
+```bash
+./scripts/deploy-aws.sh --approve-contract-migrations
+```
+
+The approval flag only permits contract revisions when the migration planner
+actually finds them; it does not skip classification. A failed migration is
+never automatically reversed. If the application rollout or HTTPS health check
+fails after migrations, the script restores and verifies the previous app image
+but leaves database changes intact. `DUCKDNS_TOKEN` and database credentials
+must not be printed or committed.
+
+Automatic recovery covers the previous application image only. Changes to
+Kubernetes ConfigMaps, Ingress, or certificate resources from the same overlay
+are not automatically reverted; inspect and recover those separately if a
+release changes them.
 
 The AWS overlay requests a production Let's Encrypt certificate for
 `japp-tracker.duckdns.org` using cert-manager's HTTP-01 solver. DNS must resolve

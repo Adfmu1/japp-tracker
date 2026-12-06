@@ -1,4 +1,5 @@
 import os
+import re
 import subprocess
 from pathlib import Path
 
@@ -40,13 +41,27 @@ esac
 printf 'ssh %s\\n' "$*" >>"$COMMAND_LOG"
 case "$*" in
   *'get deployment japp'*)
-    printf '%s\\n' "${RESTORED_IMAGE:-japp-tracker:old}"
+    if [[ -f "$IMAGE_CALLS_FILE" ]]; then
+      image_calls="$(cat "$IMAGE_CALLS_FILE")"
+    else
+      image_calls=0
+    fi
+    image_calls=$((image_calls + 1))
+    printf '%s' "$image_calls" >"$IMAGE_CALLS_FILE"
+    if ((image_calls == 1)); then
+      printf '%s\\n' "${PREVIOUS_IMAGE:-japp-tracker:old}"
+    else
+      printf '%s\\n' "${RESTORED_IMAGE:-${PREVIOUS_IMAGE:-japp-tracker:old}}"
+    fi
     ;;
   *'create -f - -o name'*)
     printf 'job/japp-migrate-test'
     ;;
   *'condition=complete'*)
     exit "${MIGRATION_STATUS:-0}"
+    ;;
+  *'rollout restart deployment/japp'*)
+    exit "${RESTART_STATUS:-0}"
     ;;
   *'rollout status'*)
     exit "${ROLLBACK_STATUS:-${ROLLOUT_STATUS:-0}}"
@@ -64,14 +79,39 @@ case "$*" in *' -cf - '*) printf archive ;; esac
         "kubectl": """
 printf 'kubectl %s\\n' "$*" >>"$COMMAND_LOG"
 case "$*" in
-  *'create secret generic'*) printf secret-yaml ;;
+  *'create secret generic'*)
+    for argument in "$@"; do
+      case "$argument" in
+        --from-env-file=*) secret_file="${argument#--from-env-file=}" ;;
+      esac
+    done
+    if [[ -n "${secret_file:-}" ]]; then
+      grep '^CONTRACT_MIGRATION_APPROVED=' "$secret_file" >>"$COMMAND_LOG"
+      if grep -q '^DB_URL=postgresql://japp_user:p%40ss%3Aword@db.example.invalid:5432/japp$' "$secret_file"; then
+        printf 'DB_URL_ENCODED=true\\n' >>"$COMMAND_LOG"
+      fi
+    fi
+    printf secret-yaml
+    ;;
 esac
 """,
         "curl": """
 printf 'curl %s\\n' "$*" >>"$COMMAND_LOG"
 case "$*" in
   *'duckdns.org/update'*) exit "${DUCKDNS_STATUS:-0}" ;;
-  *'healthz'*) exit "${HEALTH_STATUS:-0}" ;;
+  *'healthz'*)
+    if [[ -f "$HEALTH_CALLS_FILE" ]]; then
+      health_calls="$(cat "$HEALTH_CALLS_FILE")"
+    else
+      health_calls=0
+    fi
+    health_calls=$((health_calls + 1))
+    printf '%s' "$health_calls" >"$HEALTH_CALLS_FILE"
+    if ((health_calls == 1)); then
+      exit "${HEALTH_STATUS:-0}"
+    fi
+    exit "${ROLLBACK_HEALTH_STATUS:-0}"
+    ;;
 esac
 """,
         "openssl": "printf '%064d\\n' 0",
@@ -89,6 +129,8 @@ def _run_deploy(tmp_path, *arguments, **overrides):
         **os.environ,
         "PATH": f"{bin_dir}:{os.environ['PATH']}",
         "COMMAND_LOG": str(command_log),
+        "IMAGE_CALLS_FILE": str(tmp_path / "image-calls"),
+        "HEALTH_CALLS_FILE": str(tmp_path / "health-calls"),
         "TF_KEY_PATH": str(terraform_key),
         "DUCKDNS_TOKEN": "private-token",
     }
@@ -119,27 +161,52 @@ def test_release_orders_migration_rollout_dns_and_https_health(tmp_path):
     joined = "\n".join(commands)
     assert "docker build --tag japp-tracker:aws" in joined
     assert "japp-tracker:aws" in joined
-    assert "deploy-migrate" in joined
+    migration_manifest = (ROOT / "k8s/base/migration-job.yaml").read_text()
+    assert "deploy-migrate" in migration_manifest
     assert "kubectl apply -k" in joined
+    assert "kubectl -n japp rollout restart deployment/japp" in joined
     assert "rollout status deployment/japp" in joined
     assert "duckdns.org/update" in joined
     assert "https://japp-tracker.duckdns.org/healthz" in joined
     assert joined.index("condition=complete") < joined.index("kubectl apply -k")
     assert joined.index("kubectl apply -k") < joined.index(
-        "rollout status deployment/japp"
+        "kubectl -n japp rollout restart deployment/japp"
     )
+    assert joined.index(
+        "kubectl -n japp rollout restart deployment/japp"
+    ) < joined.index("rollout status deployment/japp")
     assert joined.index("rollout status deployment/japp") < joined.index(
         "duckdns.org/update"
     )
     assert joined.index("duckdns.org/update") < joined.index("healthz")
     assert "private-token" not in result.stdout + result.stderr
     assert "p@ss:word" not in result.stdout + result.stderr
+    assert "DB_URL_ENCODED=true" in joined
+
+
+def test_built_image_tag_matches_aws_kustomize_overlay():
+    overlay = (ROOT / "k8s/aws/kustomization.yaml").read_text()
+
+    assert "docker build --tag japp-tracker:aws" in SCRIPT.read_text()
+    assert re.search(r"(?m)^\s+newTag: aws$", overlay)
+    assert "deploy-migrate" in (ROOT / "k8s/base/migration-job.yaml").read_text()
+
+
+def test_aws_overlay_uses_production_cookie_configuration():
+    app_config_patch = (ROOT / "k8s/aws/app-config-patch.yaml").read_text()
+
+    assert re.search(r"(?m)^\s+APP_ENV: production$", app_config_patch)
+    assert re.search(r'(?m)^\s+TRUSTED_PROXY_COUNT: "1"$', app_config_patch)
 
 
 @pytest.mark.parametrize(
     ("failure", "expected"),
     [
         ({"MIGRATION_STATUS": "1"}, "condition=complete"),
+        (
+            {"RESTART_STATUS": "1"},
+            "set image deployment/japp app=japp-tracker:old",
+        ),
         ({"ROLLOUT_STATUS": "1"}, "set image deployment/japp app=japp-tracker:old"),
         ({"HEALTH_STATUS": "1"}, "set image deployment/japp app=japp-tracker:old"),
         ({"DUCKDNS_STATUS": "1"}, "set image deployment/japp app=japp-tracker:old"),
@@ -156,6 +223,7 @@ def test_failure_stops_or_restores_app_without_database_rollback(
     assert expected in joined
     assert "database rollback" not in joined.lower()
     if "condition=complete" in expected:
+        assert "expansion revisions may already have been applied" in result.stderr
         assert "kubectl apply -k" not in joined
     if "set image deployment" in expected:
         assert "rollout status deployment/japp" in joined
@@ -169,17 +237,33 @@ def test_failed_app_recovery_is_reported(tmp_path):
     )
 
     assert result.returncode != 0
-    assert "Application rollback failed" in result.stderr
+    assert "Previous application image restoration failed" in result.stderr
 
 
-def test_contract_migration_requires_explicit_deployment_flag(tmp_path):
-    result, commands = _run_deploy(
+def test_health_failure_restores_old_image_but_still_fails_release(tmp_path):
+    result, commands = _run_deploy(tmp_path, HEALTH_STATUS="1")
+
+    assert result.returncode != 0
+    assert "Previous application image restored and verified" in result.stderr
+    assert "set image deployment/japp app=japp-tracker:old" in "\n".join(commands)
+
+
+def test_recovery_reports_if_restored_image_does_not_match_previous(tmp_path):
+    result, _ = _run_deploy(
         tmp_path,
-        PENDING_MIGRATION_CLASS="contract",
+        ROLLOUT_STATUS="1",
+        RESTORED_IMAGE="japp-tracker:unexpected",
     )
 
     assert result.returncode != 0
-    assert "CONTRACT_MIGRATION_APPROVED" in "\n".join(commands)
+    assert "Previous application image restoration failed" in result.stderr
+
+
+def test_contract_migration_is_not_approved_by_default(tmp_path):
+    result, commands = _run_deploy(tmp_path)
+
+    assert result.returncode == 0, result.stderr
+    assert "CONTRACT_MIGRATION_APPROVED=false" in "\n".join(commands)
 
 
 def test_deployment_flag_is_passed_to_migration_job(tmp_path):
@@ -191,4 +275,3 @@ def test_deployment_flag_is_passed_to_migration_job(tmp_path):
     assert result.returncode == 0, result.stderr
     joined = "\n".join(commands)
     assert "CONTRACT_MIGRATION_APPROVED=true" in joined
-    assert "deploy-migrate" in joined
