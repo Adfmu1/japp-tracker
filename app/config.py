@@ -36,6 +36,7 @@ class Config:
     # as redis://host:6379 so limits survive restarts and span workers.
     RATELIMIT_STORAGE_URI = os.environ.get("RATELIMIT_STORAGE_URI", "memory://")
     RATELIMIT_HEADERS_ENABLED = True
+    TRUSTED_PROXY_COUNT = int(os.environ.get("TRUSTED_PROXY_COUNT", "0"))
 
     if len(SECRET_KEY) < 32:
         raise RuntimeError("SECRET_KEY must be at least 32 characters long")

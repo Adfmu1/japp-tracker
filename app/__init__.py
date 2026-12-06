@@ -5,8 +5,10 @@ from flask import Flask, Response, g, render_template
 from flask_login import LoginManager
 from flask_migrate import Migrate
 from flask_wtf import CSRFProtect
+from werkzeug.middleware.proxy_fix import ProxyFix
 
 from .config import Config, get_config
+from .deploy_migrations import register_deploy_migrations_command
 from .extensions import limiter
 from .models import User, db
 from .observability import (
@@ -40,6 +42,13 @@ def load_user(user_id: str) -> User | None:
 def create_app(config_object: type[Config] | None = None) -> Flask:
     app = RequestAwareFlask(__name__)
     app.config.from_object(config_object or get_config())
+    trusted_proxy_count = app.config.get("TRUSTED_PROXY_COUNT", 0)
+    if trusted_proxy_count:
+        app.wsgi_app = ProxyFix(
+            app.wsgi_app,
+            x_for=trusted_proxy_count,
+            x_proto=trusted_proxy_count,
+        )
     configure_json_logging(app)
 
     @app.before_request
@@ -53,6 +62,7 @@ def create_app(config_object: type[Config] | None = None) -> Flask:
 
     db.init_app(app)
     Migrate(app, db)
+    register_deploy_migrations_command(app)
     csrf.init_app(app)
     limiter.init_app(app)
     login_manager.init_app(app)
