@@ -5,6 +5,8 @@ This guide covers the JApp AWS development deployment. The Terraform root at
 single-node k0s, and a private PostgreSQL `db.t3.micro` RDS instance in
 `eu-central-1`.
 
+[Live demo](https://japp-tracker.duckdns.org/)
+
 ## Branches and releases
 
 - **[`main`](https://github.com/Adfmu1/japp-tracker/blob/main/README.md)** is for
