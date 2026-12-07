@@ -4,6 +4,8 @@
 
 Japp is a small Flask web app for keeping a job search organized. Create an account, track applications and companies in one place, and update each opportunity as it moves through your process.
 
+[Live demo](https://japp-tracker.duckdns.org/)
+
 ## Branches
 
 - **`main`** is for local development: application code, schema and migrations, Docker Compose, local database tooling, and shared Kubernetes manifests.
