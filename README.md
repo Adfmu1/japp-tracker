@@ -4,6 +4,12 @@
 
 Japp is a small Flask web app for keeping a job search organized. Create an account, track applications and companies in one place, and update each opportunity as it moves through your process.
 
+## Branches
+
+- **`main`** is for local development: application code, schema and migrations, Docker Compose, local database tooling, and shared Kubernetes manifests.
+- **`aws-deployment`** is the AWS release branch: Terraform (`infra/aws/`), the AWS Kubernetes overlay (`k8s/aws/`), and AWS deploy script behavior. Merge the intended application changes from `main` before releasing. Bring shared application and schema fixes back to `main` without copying AWS-only changes.
+
+See the [AWS deployment README on `aws-deployment`](https://github.com/Adfmu1/japp-tracker/blob/aws-deployment/README.md) for infrastructure setup and release instructions. A merge or push does not authorize or trigger an AWS deployment; run the deploy script only after explicit approval and confirmation of the release commit.
 
 ## What you can do
 
@@ -26,7 +32,7 @@ The app factory in `app/__init__.py` configures extensions and registers route b
 
 ## Getting started with Docker Compose
 
-Requirements: Docker Engine and the Docker Compose.
+Requirements: Docker Engine and Docker Compose.
 
 ```sh
 git clone https://github.com/Adfmu1/japp-tracker.git
@@ -43,13 +49,13 @@ Stop the app with `Ctrl+C`, or run `docker compose down`. The named PostgreSQL v
 
 ### Run without Docker
 
-You’ll need Python 3.12 and a PostgreSQL database. Set the required environment variables (`SECRET_KEY` and `DB_URL`) and install the dependencies:
+You’ll need Python 3.12 and a reachable PostgreSQL database. Set `SECRET_KEY` (at least 32 characters) and `DB_URL`, then install the dependencies:
 
 ```sh
-python3 -m venv .venv
+python3.12 -m venv .venv
 . .venv/bin/activate
-python -m pip install -r requirements.txt pytest
-export SECRET_KEY='replace-with-a-local-secret'
+python -m pip install -r requirements.txt
+export SECRET_KEY="$(python -c 'import secrets; print(secrets.token_hex(32))')"
 export DB_URL='postgresql://<user>:<password>@localhost:5432/<database>'
 flask --app japp db upgrade
 flask --app japp run
@@ -57,8 +63,18 @@ flask --app japp run
 
 The checked-in `.flaskenv` selects `japp.py` and enables Flask debug mode for local development.
 
-## Tests and checks
+### Update styles
 
+The built stylesheet is checked in. If you change Tailwind styles or add classes in templates, use Node.js and npm to rebuild it:
+
+```sh
+npm ci
+npm run build:css
+```
+
+Use `npm run watch:css` to rebuild while you edit.
+
+## Tests and checks
 
 Run the test suite and lint checks locally:
 
