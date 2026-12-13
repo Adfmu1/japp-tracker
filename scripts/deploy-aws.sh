@@ -59,8 +59,10 @@ print(f"postgresql://{username}:{password}@{endpoint}:5432/{database}")
 '
 )"
 
-docker build --tag japp-tracker:aws "$ROOT"
-docker save japp-tracker:aws | "${SSH[@]}" 'sudo k0s ctr images import -'
+release_id="$(openssl rand -hex 12)"
+release_image="japp-tracker:aws-${release_id}"
+docker build --platform linux/amd64 --tag "$release_image" "$ROOT"
+docker save "$release_image" | "${SSH[@]}" 'sudo k0s ctr images import -'
 
 tar -C "$ROOT" -cf - k8s/base k8s/aws | "${SSH[@]}" 'sudo mkdir -p /tmp/japp-tracker && sudo tar -xf - -C /tmp/japp-tracker'
 "${SSH[@]}" 'sudo k0s kubectl apply -f /tmp/japp-tracker/k8s/base/namespace.yaml'
@@ -86,18 +88,58 @@ printf '%s\n' "$kubectl_secret" | "${SSH[@]}" 'sudo k0s kubectl apply -f -'
 unset DB_URL DB_PASSWORD DB_USERNAME SECRET_KEY SECRET_KEY_B64 kubectl_secret
 "${SSH[@]}" 'sudo k0s kubectl apply -f /tmp/japp-tracker/k8s/base/app-config.yaml'
 MIGRATION_JOB="$("${SSH[@]}" \
-  "sed 's#japp-tracker:0.1.0#japp-tracker:aws#g' /tmp/japp-tracker/k8s/base/migration-job.yaml | sudo k0s kubectl create -f - -o name")"
+  "bash -o pipefail -c 'sed \"s#japp-tracker:0.1.0#${release_image}#g\" /tmp/japp-tracker/k8s/base/migration-job.yaml | sudo k0s kubectl create -f - -o name'")"
 if ! "${SSH[@]}" \
   "sudo k0s kubectl -n japp wait --for=condition=complete ${MIGRATION_JOB#job/} --timeout=5m"; then
   printf 'Migration job failed. Permitted expansion revisions may already have been applied; database changes are never automatically reversed. Check the job output securely before retrying.\n' >&2
   exit 1
 fi
 
+verify_running_image() {
+  local expected_image="$1"
+  if ! "${SSH[@]}" 'sudo k0s kubectl -n japp get pods -l app=japp -o json' |
+    python3 -c '
+import json
+import sys
+
+expected = sys.argv[1]
+pods = [
+    pod for pod in json.load(sys.stdin)["items"]
+    if not pod["metadata"].get("deletionTimestamp")
+]
+sys.exit(not pods or not all(
+    any(container["name"] == "app" and container["image"] == expected
+        for container in pod["spec"]["containers"])
+    and any(status["name"] == "app" and status.get("ready")
+            and status.get("imageID") and "running" in status.get("state", {})
+            for status in pod.get("status", {}).get("containerStatuses", []))
+    for pod in pods
+))
+' "$expected_image"; then
+    printf 'Unable to verify ready application pods for image %s.\n' "$expected_image" >&2
+    return 1
+  fi
+}
+
+verify_public_endpoints() {
+  local endpoint http_code
+  for endpoint in healthz readyz; do
+    if ! http_code="$(curl --fail --silent --show-error \
+      --retry 5 --retry-delay 2 --retry-max-time 30 --max-time 10 \
+      --output /dev/null --write-out '%{http_code}' \
+      "https://japp-tracker.duckdns.org/$endpoint")" ||
+      [[ "$http_code" != 200 ]]; then
+      printf 'Public HTTPS /%s check failed (HTTP %s).\n' "$endpoint" "${http_code:-unknown}" >&2
+      return 1
+    fi
+  done
+}
+
 restore_previous_image() {
   local restore_failed=0
   printf 'Application rollout or public health check failed; restoring previous app image.\n' >&2
   if ! "${SSH[@]}" \
-    "sudo k0s kubectl -n japp set image deployment/japp app=${PREVIOUS_IMAGE}" >&2; then
+    "sudo k0s kubectl -n japp set image deployment/japp $(printf '%q' "app=$PREVIOUS_IMAGE")" >&2; then
     restore_failed=1
   fi
   if ! "${SSH[@]}" \
@@ -110,13 +152,7 @@ restore_previous_image() {
     [[ "$restored_image" != "$PREVIOUS_IMAGE" ]]; then
     restore_failed=1
   fi
-  if ! curl --fail --silent \
-    --retry 5 \
-    --retry-delay 2 \
-    --retry-max-time 30 \
-    --max-time 10 \
-    "https://japp-tracker.duckdns.org/healthz" \
-    --output /dev/null; then
+  if ! verify_running_image "$PREVIOUS_IMAGE" || ! verify_public_endpoints; then
     restore_failed=1
   fi
   if ((restore_failed)); then
@@ -134,16 +170,15 @@ if ! PREVIOUS_IMAGE="$("${SSH[@]}" \
   exit 1
 fi
 
-if ! "${SSH[@]}" 'sudo k0s kubectl apply -k /tmp/japp-tracker/k8s/aws'; then
-  restore_previous_image
-fi
-
 if ! "${SSH[@]}" \
-  'sudo k0s kubectl -n japp rollout restart deployment/japp'; then
+  "bash -o pipefail -c 'sudo k0s kubectl kustomize /tmp/japp-tracker/k8s/aws | sed \"s#^\([[:space:]]*image: \)japp-tracker:aws\$#\1${release_image}#\" | sudo k0s kubectl apply -f -'"; then
   restore_previous_image
 fi
 
 if ! "${SSH[@]}" 'sudo k0s kubectl -n japp rollout status deployment/japp --timeout=5m'; then
+  restore_previous_image
+fi
+if ! verify_running_image "$release_image"; then
   restore_previous_image
 fi
 
@@ -157,14 +192,8 @@ if ! curl --fail --silent \
   restore_previous_image
 fi
 
-if ! curl --fail --silent \
-  --retry 5 \
-  --retry-delay 2 \
-  --retry-max-time 30 \
-  --max-time 10 \
-  "https://japp-tracker.duckdns.org/healthz" \
-  --output /dev/null; then
+if ! verify_public_endpoints; then
   restore_previous_image
 fi
 
-printf 'Application deployed at https://japp-tracker.duckdns.org\n'
+printf 'Application image %s deployed at https://japp-tracker.duckdns.org\n' "$release_image"
