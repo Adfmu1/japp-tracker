@@ -2,10 +2,11 @@ import hashlib
 import uuid
 from datetime import UTC, datetime
 
-from flask import Blueprint, current_app, g, jsonify, request
+from flask import Blueprint, current_app, g, jsonify, request, url_for
 from flask_limiter.util import get_remote_address
 from limits import parse
 from sqlalchemy import func
+from werkzeug.datastructures import MultiDict
 
 from ..application_filters import (
     DEFAULT_SORT,
@@ -15,6 +16,7 @@ from ..application_filters import (
     _sort_order,
 )
 from ..extensions import limiter
+from ..forms import JobApplicationForm
 from ..models import ApiKey, JobApplication, db
 
 bp = Blueprint("api", __name__, url_prefix="/api/v1")
@@ -81,6 +83,68 @@ def serialize(application):
     }
 
 
+APPLICATION_FIELDS = (
+    "name",
+    "company",
+    "description",
+    "salary_min",
+    "salary_max",
+    "stage",
+)
+
+
+def validated_application(data, item=None):
+    if not isinstance(data, dict) or set(data) - set(APPLICATION_FIELDS):
+        return None
+    for field, value in data.items():
+        if field in ("salary_min", "salary_max"):
+            if value is not None and (
+                not isinstance(value, int) or isinstance(value, bool)
+            ):
+                return None
+        elif value is not None and not isinstance(value, str):
+            return None
+    values = {
+        field: getattr(item, field) if item else None for field in APPLICATION_FIELDS
+    }
+    if item is None:
+        values["stage"] = "0. Draft"
+        values["description"] = ""
+    values.update(data)
+    form = JobApplicationForm(
+        formdata=MultiDict(
+            (field, "" if value is None else str(value))
+            for field, value in values.items()
+        ),
+        meta={"csrf": False},
+    )
+    if not form.validate():
+        return None
+    return {
+        "name": form.name.data.strip(),
+        "company": form.company.data.strip(),
+        "description": (form.description.data or "").strip(),
+        "salary_min": form.salary_min.data,
+        "salary_max": form.salary_max.data,
+        "stage": form.stage.data.strip(),
+    }
+
+
+@bp.post("/applications")
+def create_application():
+    values = validated_application(request.get_json(silent=True))
+    if values is None:
+        return error("Invalid application data.", 400)
+    item = JobApplication(id=uuid.uuid4(), user_id=g.api_user_id, **values)
+    db.session.add(item)
+    db.session.commit()
+    return (
+        jsonify(data=serialize(item)),
+        201,
+        {"Location": url_for("api.application", application_id=item.id)},
+    )
+
+
 @bp.get("/applications")
 def applications():
     try:
@@ -122,9 +186,38 @@ def applications():
 
 @bp.get("/applications/<uuid:application_id>")
 def application(application_id: uuid.UUID):
-    item = db.session.execute(
-        db.select(JobApplication).filter_by(id=application_id, user_id=g.api_user_id)
-    ).scalar_one_or_none()
+    item = owned_application(application_id)
     if item is None:
         return error("Not found.", 404)
     return jsonify(data=serialize(item))
+
+
+def owned_application(application_id):
+    return db.session.execute(
+        db.select(JobApplication).filter_by(id=application_id, user_id=g.api_user_id)
+    ).scalar_one_or_none()
+
+
+@bp.patch("/applications/<uuid:application_id>")
+def update_application(application_id: uuid.UUID):
+    item = owned_application(application_id)
+    if item is None:
+        return error("Not found.", 404)
+    data = request.get_json(silent=True)
+    values = validated_application(data, item)
+    if values is None:
+        return error("Invalid application data.", 400)
+    for field in data:
+        setattr(item, field, values[field])
+    db.session.commit()
+    return jsonify(data=serialize(item))
+
+
+@bp.delete("/applications/<uuid:application_id>")
+def delete_application(application_id: uuid.UUID):
+    item = owned_application(application_id)
+    if item is None:
+        return error("Not found.", 404)
+    db.session.delete(item)
+    db.session.commit()
+    return "", 204

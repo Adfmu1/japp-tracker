@@ -55,6 +55,7 @@ def create_app(config_object: type[Config] | None = None) -> Flask:
     db.init_app(app)
     Migrate(app, db)
     csrf.init_app(app)
+    csrf.exempt(api_bp)
     limiter.init_app(app)
     login_manager.init_app(app)
     login_manager.login_view = "auth.login"
