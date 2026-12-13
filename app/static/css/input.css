@@ -485,9 +485,7 @@
   }
 
   .filter-panel {
-    position: sticky;
-    z-index: 20;
-    top: 0;
+    position: static;
     margin-inline: -0.5rem;
     border: 1px solid var(--color-line);
     border-radius: 0.95rem;
@@ -574,6 +572,9 @@
     }
 
     .filter-panel {
+      position: sticky;
+      z-index: 20;
+      top: 0;
       margin-inline: 0;
       padding: 1rem;
     }

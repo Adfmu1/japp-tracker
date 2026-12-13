@@ -137,6 +137,23 @@ def test_application_template_uses_sticky_filters_and_responsive_cards():
     assert "application-card" in card
 
 
+def test_filter_panel_does_not_stick_on_small_screens():
+    source_css = (ROOT / "app/static/css/input.css").read_text()
+    built_css = (ROOT / "app/static/css/app.css").read_text()
+
+    assert re.search(r"\.filter-panel\s*\{\s*position:\s*static;", source_css)
+    assert re.search(
+        r"@media \(min-width: 640px\)[\s\S]*?\.filter-panel\s*\{[^}]*"
+        r"position:\s*sticky;",
+        source_css,
+    )
+    assert re.search(r"\.filter-panel\{[^}]*position:static", built_css)
+    assert re.search(
+        r"@media \(min-width:640px\)[\s\S]*?\.filter-panel\{[^}]*position:sticky",
+        built_css,
+    )
+
+
 def test_application_details_and_delete_sections_use_responsive_columns():
     template = (ROOT / "app/templates/application_detail.html").read_text()
     css = (ROOT / "app/static/css/input.css").read_text()
