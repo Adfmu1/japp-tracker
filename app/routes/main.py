@@ -1,6 +1,7 @@
 from flask import Blueprint, Response, redirect, render_template, url_for
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
+from werkzeug.wrappers import Response as WerkzeugResponse
 
 from ..models import db
 
@@ -33,6 +34,11 @@ def about() -> str:
     return render_template("about.html")
 
 
+@bp.get("/api-docs")
+def api_docs() -> str:
+    return render_template("api_docs.html")
+
+
 @bp.get("/index")
-def index_alias() -> Response:
+def index_alias() -> WerkzeugResponse:
     return redirect(url_for("main.index"), code=301)

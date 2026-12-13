@@ -16,6 +16,7 @@ from flask import (
 from flask_login import current_user, login_required, logout_user
 from flask_wtf import FlaskForm
 from sqlalchemy.exc import IntegrityError
+from werkzeug.wrappers import Response as WerkzeugResponse
 
 from ..extensions import limiter, user_rate_limit_key
 from ..forms import (
@@ -31,9 +32,11 @@ from ..observability import mark_request_failure
 
 bp = Blueprint("account", __name__)
 
+AccountEditForm = ChangeUsernameForm | ChangeEmailForm | ChangePasswordForm
+
 # Maps the URL field to (form class, heading, editable attribute).
 # A None attribute marks the password form, which has no single value field.
-FIELDS: Final[dict[str, tuple[type[FlaskForm], str, str | None]]] = {
+FIELDS: Final[dict[str, tuple[type[AccountEditForm], str, str | None]]] = {
     "username": (ChangeUsernameForm, "Change username", "username"),
     "email": (ChangeEmailForm, "Change email", "email"),
     "password": (ChangePasswordForm, "Change password", None),
@@ -58,21 +61,23 @@ def index() -> str:
 @bp.route("/account/api-key", methods=["GET", "POST"])
 @login_required
 @limiter.limit("5 per minute", key_func=user_rate_limit_key, methods=["POST"])
-def api_key() -> str | Response:
+def api_key() -> Response:
     form = ApiKeyForm()
     key = db.session.get(ApiKey, current_user.id)
     secret = None
-    if form.validate_on_submit():
-        if not current_user.check_password(form.password.data):
+    name = form.name.data
+    password = form.password.data
+    if form.validate_on_submit() and name is not None:
+        if password is None or not current_user.check_password(password):
             flash("Incorrect password.", "error")
-        elif key is not None and not key.revoked_at:
-            # Confirmation is an explicit request value, not just a UI warning.
-            if request.form.get("replace") != "yes":
-                flash("Confirm replacement of the existing key.", "error")
-            else:
-                secret, key = _replace_api_key(key, form.name.data.strip())
+        elif (
+            key is not None
+            and key.revoked_at is None
+            and request.form.get("replace") != "yes"
+        ):
+            flash("Confirm replacement of the existing key.", "error")
         else:
-            secret, key = _replace_api_key(key, form.name.data.strip())
+            secret, key = _replace_api_key(key, name.strip())
     response = Response(
         render_template(
             "api_key.html",
@@ -112,7 +117,7 @@ def _replace_api_key(key: ApiKey | None, name: str) -> tuple[str | None, ApiKey 
 @bp.post("/account/api-key/revoke")
 @login_required
 @limiter.limit("5 per minute", key_func=user_rate_limit_key, methods=["POST"])
-def revoke_api_key() -> Response:
+def revoke_api_key() -> WerkzeugResponse:
     form = RevokeApiKeyForm()
     if not form.validate_on_submit():
         flash("Current password is required.", "error")
@@ -130,7 +135,7 @@ def revoke_api_key() -> Response:
 @bp.post("/account/delete")
 @login_required
 @limiter.limit("5 per minute", key_func=user_rate_limit_key, methods=["POST"])
-def delete() -> Response:
+def delete() -> WerkzeugResponse:
     form = DeleteAccountForm()
     if not form.validate_on_submit():
         flash("Current password is required.", "error")
@@ -141,6 +146,8 @@ def delete() -> Response:
         return redirect(url_for("account.index"))
 
     user = current_user._get_current_object()
+    if user is None:
+        abort(401)
     try:
         db.session.execute(
             db.delete(JobApplication).where(JobApplication.user_id == user.id)
@@ -165,7 +172,7 @@ def delete() -> Response:
 @bp.route("/account/edit/<field>", methods=["GET", "POST"])
 @login_required
 @limiter.limit("10 per minute", key_func=user_rate_limit_key, methods=["POST"])
-def edit(field: str) -> str | Response:
+def edit(field: str) -> str | WerkzeugResponse:
     config = FIELDS.get(field)
     if config is None:
         abort(404)
@@ -177,24 +184,27 @@ def edit(field: str) -> str | Response:
         if not form.validate():
             return _render_edit(field, heading, form)
 
-        if value_attr is None:
+        if isinstance(form, ChangePasswordForm):
             confirmation = form.current_password.data
         else:
             confirmation = form.password.data
 
-        if not current_user.check_password(confirmation):
+        if confirmation is None or not current_user.check_password(confirmation):
             flash("Incorrect password.", "error")
             return _render_edit(field, heading, form)
 
-        if value_attr is None:
-            if current_user.check_password(form.password.data):
+        if isinstance(form, ChangePasswordForm):
+            password = form.password.data
+            if password is None:
+                return _render_edit(field, heading, form)
+            if current_user.check_password(password):
                 flash(
                     "New password must be different from the current one.",
                     "error",
                 )
                 return _render_edit(field, heading, form)
-            current_user.set_password(form.password.data)
-        else:
+            current_user.set_password(password)
+        elif value_attr is not None:
             new_value = getattr(form, value_attr).data.strip()
             if field == "email":
                 new_value = new_value.lower()

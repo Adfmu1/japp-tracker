@@ -12,6 +12,7 @@ def test_api_key_migration_upgrade_and_downgrade():
         / "migrations/versions/4f9d79c1a412_add_api_keys.py"
     )
     spec = importlib.util.spec_from_file_location("api_key_migration", path)
+    assert spec is not None and spec.loader is not None
     migration = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(migration)
     engine = sa.create_engine("sqlite://")
@@ -24,9 +25,7 @@ def test_api_key_migration_upgrade_and_downgrade():
             assert inspector.get_pk_constraint("api_keys")["constrained_columns"] == [
                 "user_id"
             ]
-            assert (
-                inspector.get_foreign_keys("api_keys")[0]["options"]["ondelete"]
-                == "CASCADE"
-            )
+            foreign_key = inspector.get_foreign_keys("api_keys")[0]
+            assert foreign_key.get("options", {}).get("ondelete") == "CASCADE"
             migration.downgrade()
             assert "api_keys" not in sa.inspect(connection).get_table_names()

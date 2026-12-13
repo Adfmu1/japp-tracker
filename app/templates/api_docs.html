@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+
+{% block title %}API guide{% endblock %}
+
+{% block content %}
+  <article class="mx-auto max-w-3xl space-y-5">
+    <h1 class="page-heading">API docs</h1>
+    <h2 class="section-title">Commands</h2>
+    <ul class="list-inside list-disc">
+      <li><code>GET /api/v1/applications</code> — list your applications</li>
+      <li><code>POST /api/v1/applications</code> — add an application</li>
+      <li><code>GET /api/v1/applications/{id}</code> — get one application</li>
+      <li><code>PATCH /api/v1/applications/{id}</code> — update supplied fields</li>
+      <li><code>DELETE /api/v1/applications/{id}</code> — permanently delete an application</li>
+    </ul>
+
+    <h2 class="section-title">Python examples</h2>
+    <p>Set <code>JAPP_API_KEY</code> in your environment, then use this shared helper (Python standard library):</p>
+    <pre class="overflow-x-auto rounded-lg border border-line bg-paper p-4 text-sm"><code>import json
+import os
+from urllib.request import Request, urlopen
+
+BASE_URL = "https://japp-tracker.duckdns.org/api/v1/applications"
+HEADERS = {"Authorization": f"Bearer {os.environ['JAPP_API_KEY']}"}
+
+def api_request(method, path="", data=None):
+    body = json.dumps(data).encode() if data is not None else None
+    headers = {**HEADERS, "Content-Type": "application/json"}
+    request = Request(f"{BASE_URL}{path}", data=body, headers=headers, method=method)
+    with urlopen(request) as response:
+        return response.read().decode()</code></pre>
+
+    <p>Add:</p>
+    <pre class="overflow-x-auto rounded-lg border border-line bg-paper p-4 text-sm"><code>api_request("POST", data={
+    "name": "Backend Engineer",
+    "company": "Example",
+    "stage": "Applied",
+})</code></pre>
+
+    <p>Patch (replace the ID with the application's ID):</p>
+    <pre class="overflow-x-auto rounded-lg border border-line bg-paper p-4 text-sm"><code>api_request("PATCH", "/your-application-id", {"stage": "Interview"})</code></pre>
+    <p>Set the JSON boolean <code>archived</code> to <code>true</code> to archive an application or <code>false</code> to unarchive it. New applications are unarchived by default.</p>
+
+    <p>Delete:</p>
+    <pre class="overflow-x-auto rounded-lg border border-line bg-paper p-4 text-sm"><code>api_request("DELETE", "/your-application-id")</code></pre>
+
+    <p>List filters: <code>q</code>, <code>stage</code>, <code>salary_min</code>, <code>salary_max</code>, <code>sort</code>, <code>page</code>, <code>per_page</code> (default 20, maximum 100). A <code>POST</code> retry can create a duplicate.</p>
+    <p>Use <code>?archived=true</code> or <code>?archived=false</code> to limit results to one archive status. Omitting <code>archived</code> includes both.</p>
+
+    <h2 class="section-title">AI agents</h2>
+    <p>Provide the API URL and a specific task. Inject the key from a secret store or environment variable—never put it in prompts, source code, or logs. Ask the agent to check before creating or deleting records.</p>
+  </article>
+{% endblock %}

@@ -3,40 +3,132 @@
 {% block title %}API key{% endblock %}
 
 {% block content %}
-  <h1 class="page-heading">API key</h1>
-  {% if secret %}
-    <p>Copy this key now. You will not be able to see it again.</p>
-    <code>{{ secret }}</code>
-  {% endif %}
-  {% if key %}
-    <dl>
-      <dt>Name</dt><dd>{{ key.name }}</dd>
-      <dt>Key</dt><dd>{{ key.identifier }}…</dd>
-      <dt>Created</dt><dd>{{ key.created_at }}</dd>
-      <dt>Expires</dt><dd>{{ key.expires_at }}</dd>
-      <dt>Last used</dt><dd>{{ key.last_used_at or "Never" }}</dd>
-      <dt>Status</dt><dd>{% if key.revoked_at %}Revoked{% elif key.expires_at.replace(tzinfo=none) <= now %}Expired{% else %}Active{% endif %}</dd>
-    </dl>
-  {% endif %}
-  <form method="post" class="panel panel-spacious" autocomplete="off">
-    {{ form.hidden_tag() }}
-    {{ form.name.label }} {{ form.name(class_="form-control") }}
-    {{ form.password.label }} {{ form.password(class_="form-control", autocomplete="off") }}
-    {% for field in [form.name, form.password] %}
-      {% for error in field.errors %}<p role="alert">{{ error }}</p>{% endfor %}
-    {% endfor %}
-    {% if key and not key.revoked_at %}
-      <p>Replacing this key immediately stops existing integrations.</p>
-      <label><input type="checkbox" name="replace" value="yes" required> Confirm replacement</label>
+  <div class="mb-8 max-w-2xl">
+    <p class="eyebrow">Account security</p>
+    <h1 class="page-heading mt-2">API key</h1>
+    <p class="mt-2 text-muted">Connect an integration to your application tracker with a private, revocable key. Learn how to use API <a href="{{ url_for('main.api_docs') }}">here</a>.</p>
+  </div>
+
+  <div class="api-key-layout">
+    {% if key %}
+      <section class="panel panel-spacious" aria-labelledby="api-key-details-heading">
+        <div class="mb-5">
+          <p class="eyebrow">Integration access</p>
+          <h2 class="section-title mt-2" id="api-key-details-heading">Key details</h2>
+          <p class="mt-1 text-sm text-muted">Review the key's status and activity.</p>
+        </div>
+        <dl class="divide-y divide-line">
+          <div class="api-key-detail">
+            <div>
+              <dt class="field-label">Name</dt>
+              <dd class="mt-1">{{ key.name }}</dd>
+            </div>
+          </div>
+          <div class="api-key-detail">
+            <div>
+              <dt class="field-label">Key identifier</dt>
+              <dd class="mt-1 font-mono">{{ key.identifier }}…</dd>
+            </div>
+          </div>
+          <div class="api-key-detail">
+            <div>
+              <dt class="field-label">Created</dt>
+              <dd class="mt-1 tabular-nums">{{ key.created_at.strftime("%b %-d, %Y at %H:%M UTC") }}</dd>
+            </div>
+          </div>
+          <div class="api-key-detail">
+            <div>
+              <dt class="field-label">Expires</dt>
+              <dd class="mt-1 tabular-nums">{{ key.expires_at.strftime("%b %-d, %Y at %H:%M UTC") }}</dd>
+            </div>
+          </div>
+          <div class="api-key-detail">
+            <div>
+              <dt class="field-label">Last used</dt>
+              <dd class="mt-1 tabular-nums">{% if key.last_used_at %}{{ key.last_used_at.strftime("%b %-d, %Y at %H:%M UTC") }}{% else %}Never{% endif %}</dd>
+            </div>
+          </div>
+          <div class="api-key-detail">
+            <div>
+              <dt class="field-label">Status</dt>
+              <dd class="mt-1">
+                {% if key.revoked_at %}
+                  <span class="api-key-status api-key-status-inactive">Revoked</span>
+                {% elif key.expires_at.replace(tzinfo=none) <= now %}
+                  <span class="api-key-status api-key-status-inactive">Expired</span>
+                {% else %}
+                  <span class="api-key-status">Active</span>
+                {% endif %}
+              </dd>
+            </div>
+          </div>
+        </dl>
+      </section>
+    {% else %}
+      <section class="panel panel-spacious api-key-intro" aria-labelledby="api-key-setup-heading">
+        <p class="eyebrow">One-time setup</p>
+        <h2 class="section-title mt-2" id="api-key-setup-heading">Create an integration key</h2>
+        <p class="mt-2 text-sm leading-6 text-muted">Your key is shown once when created. Store it in a password manager or secret store so you can use it without exposing it in code.</p>
+      </section>
     {% endif %}
-    <button class="button button-primary" type="submit">{% if key %}Replace key{% else %}Create key{% endif %}</button>
-  </form>
-  {% if key and not key.revoked_at %}
-    <form method="post" action="{{ url_for('account.revoke_api_key') }}" class="panel panel-spacious" autocomplete="off">
-      {{ revoke_form.hidden_tag() }}
-      <p>Revoking this key immediately stops existing integrations.</p>
-      {{ revoke_form.password.label }} {{ revoke_form.password(class_="form-control", autocomplete="off") }}
-      <button class="button button-danger" type="submit">Revoke key</button>
-    </form>
-  {% endif %}
+
+    <div class="api-key-actions">
+      {% if secret %}
+        <section class="api-key-secret" aria-labelledby="api-key-secret-heading">
+          <div>
+            <p class="eyebrow">Copy this key now</p>
+            <h2 class="section-title mt-2" id="api-key-secret-heading">Your new key</h2>
+            <p class="mt-1 text-sm text-muted">For your security, this is the only time the full key will be shown.</p>
+          </div>
+          <code class="api-key-secret-value">{{ secret }}</code>
+        </section>
+      {% endif %}
+      <form method="post" class="panel panel-spacious" autocomplete="off">
+        {{ form.hidden_tag() }}
+        <div class="mb-5">
+          <p class="eyebrow">Key management</p>
+          <h2 class="section-title mt-2">{% if key %}Replace this key{% else %}Create your key{% endif %}</h2>
+          {% if key and not key.revoked_at %}
+            <p class="mt-2 text-sm leading-6 text-muted">Replacement immediately disables the current key. Update your integration after creating its replacement.</p>
+          {% endif %}
+        </div>
+        <div class="form-field api-key-form-field">
+          {{ form.name.label(class_="field-label") }}
+          {{ form.name(class_="form-control") }}
+          {% for error in form.name.errors %}
+            <p class="field-error" role="alert">{{ error }}</p>
+          {% endfor %}
+        </div>
+        <div class="form-field api-key-form-field">
+          {{ form.password.label(class_="field-label") }}
+          {{ form.password(class_="form-control", autocomplete="off") }}
+          {% for error in form.password.errors %}
+            <p class="field-error" role="alert">{{ error }}</p>
+          {% endfor %}
+        </div>
+        {% if key and not key.revoked_at %}
+          <div class="api-key-confirm">
+            <input id="replace-key" type="checkbox" name="replace" value="yes" required>
+            <label for="replace-key">Confirm replacement and invalidate the current key</label>
+          </div>
+        {% endif %}
+        <button class="button button-primary mt-5" type="submit">{% if key %}Replace key{% else %}Create key{% endif %}</button>
+      </form>
+      {% if key and not key.revoked_at %}
+        <form method="post" action="{{ url_for('account.revoke_api_key') }}" class="panel danger-panel panel-spacious" autocomplete="off">
+          {{ revoke_form.hidden_tag() }}
+          <div class="mb-5">
+            <p class="eyebrow eyebrow-danger">Remove access</p>
+            <h2 class="section-title mt-2">Revoke this key</h2>
+            <p class="mt-2 text-sm leading-6 text-muted">Revoking immediately disables integrations using this key.</p>
+          </div>
+          <div class="form-field api-key-form-field">
+            {{ revoke_form.password.label(class_="field-label") }}
+            {{ revoke_form.password(class_="form-control", autocomplete="off") }}
+          </div>
+          <button class="button button-danger mt-5" type="submit">Revoke key</button>
+        </form>
+      {% endif %}
+    </div>
+  </div>
 {% endblock %}
