@@ -69,13 +69,27 @@ case "$*" in
     fi
     ;;
   *'create -f - -o name'*)
-    printf 'job/japp-migrate-test'
+    printf 'job.batch/japp-migrate-test'
     ;;
   *'condition=complete'*)
     exit "${MIGRATION_STATUS:-0}"
     ;;
-  *'kubectl kustomize'*)
-    exit "${APPLY_STATUS:-0}"
+  *'mktemp -d'*) printf '/tmp/japp-release.test1234\\n' ;;
+  *'kubectl apply -f -'*)
+    if images="$(grep -F 'image: japp-tracker:')"; then
+      printf 'applied %s\\n' "$images" >>"$COMMAND_LOG"
+      touch "$APP_APPLIED_FILE"
+      exit "${APPLY_STATUS:-0}"
+    fi
+    ;;
+  *'ctr images export'*)
+    exit "${EXPORT_STATUS:-0}"
+    ;;
+  *'ctr images import --platform'*)
+    exit "${ROLLBACK_IMPORT_STATUS:-0}"
+    ;;
+  *'get pods -l batch.kubernetes.io/job-name='*)
+    printf 'sha256:release'
     ;;
   *'rollout status'*)
     exit "${ROLLBACK_STATUS:-${ROLLOUT_STATUS:-0}}"
@@ -87,10 +101,15 @@ case "$*" in
   *'get pods'*)
     if [[ -f "$ROLLBACK_FILE" ]]; then
       image="${RESTORED_POD_IMAGE:-japp-tracker:old}"
-    else
+      image_id="${RESTORED_POD_ID:-sha256:old}"
+    elif [[ -f "$APP_APPLIED_FILE" ]]; then
       image="${RELEASE_POD_IMAGE:-japp-tracker:aws-111111111111111111111111}"
+      image_id="${RELEASE_POD_ID:-sha256:release}"
+    else
+      image="${PREVIOUS_IMAGE:-japp-tracker:old}"
+      image_id="sha256:old"
     fi
-    printf '{"items":[{"metadata":{},"spec":{"containers":[{"name":"app","image":"%s"}]},"status":{"containerStatuses":[{"name":"app","ready":true,"imageID":"sha256:test","state":{"running":{}}}]}}]}\\n' "$image"
+    printf '{"items":[{"metadata":{},"spec":{"containers":[{"name":"app","image":"%s"}]},"status":{"containerStatuses":[{"name":"app","ready":true,"imageID":"%s","state":{"running":{}}}]}}]}\\n' "$image" "$image_id"
     ;;
 esac
 cat >/dev/null
@@ -102,6 +121,7 @@ case "$*" in *' -cf - '*) printf archive ;; esac
         "kubectl": """
 printf 'kubectl %s\\n' "$*" >>"$COMMAND_LOG"
 case "$*" in
+  'kustomize '*) printf '        image: japp-tracker:aws\\n' ;;
   *'create secret generic'*)
     for argument in "$@"; do
       case "$argument" in
@@ -147,6 +167,7 @@ else
   printf '%064d\\n' 0
 fi
 """,
+        "getent": "printf '%s STREAM test\\n' \"${PUBLIC_DNS_IP:-192.0.2.10}\"",
     }
     for name, script in scripts.items():
         executable = bin_dir / name
@@ -164,6 +185,7 @@ def _run_deploy(tmp_path, *arguments, **overrides):
         "IMAGE_CALLS_FILE": str(tmp_path / "image-calls"),
         "HEALTH_CALLS_FILE": str(tmp_path / "health-calls"),
         "ROLLBACK_FILE": str(tmp_path / "rollback"),
+        "APP_APPLIED_FILE": str(tmp_path / "app-applied"),
         "TF_KEY_PATH": str(terraform_key),
         "DUCKDNS_TOKEN": "private-token",
     }
@@ -215,11 +237,9 @@ def test_release_orders_migration_rollout_dns_and_https_health(tmp_path):
     image = "japp-tracker:aws-111111111111111111111111"
     assert f"--tag {image} " in joined
     assert f"docker save {image}\n" in joined
+    assert f"image: {image}\n" in joined
     assert any(
         image in command and "migration-job.yaml" in command for command in commands
-    )
-    assert any(
-        image in command and "kubectl kustomize" in command for command in commands
     )
     migration_manifest = (ROOT / "k8s/base/migration-job.yaml").read_text()
     assert "deploy-migrate" in migration_manifest
@@ -228,12 +248,14 @@ def test_release_orders_migration_rollout_dns_and_https_health(tmp_path):
     assert "duckdns.org/update" in joined
     assert "https://japp-tracker.duckdns.org/healthz" in joined
     assert "https://japp-tracker.duckdns.org/readyz" in joined
-    assert joined.index("condition=complete") < joined.index("kubectl kustomize")
+    assert "condition=complete job.batch/japp-migrate-test --timeout=5m" in joined
+    assert joined.index("condition=complete") < joined.index("ctr images export")
+    assert joined.index("ctr images export") < joined.index("kubectl kustomize")
     assert joined.index("kubectl kustomize") < joined.index(
         "rollout status deployment/japp"
     )
-    assert joined.index("rollout status deployment/japp") < joined.index("get pods")
-    assert joined.index("get pods") < joined.index("duckdns.org/update")
+    assert joined.rindex("get pods") < joined.index("duckdns.org/update")
+    assert "--resolve japp-tracker.duckdns.org:443:192.0.2.10" in joined
     assert joined.index("duckdns.org/update") < joined.index("healthz")
     assert "private-token" not in result.stdout + result.stderr
     assert "p@ss:word" not in result.stdout + result.stderr
@@ -267,11 +289,20 @@ def test_aws_overlay_uses_production_cookie_configuration():
         ({"HEALTH_HTTP_CODE": "308"}, "set image deployment/japp app=japp-tracker:old"),
         ({"READY_HTTP_CODE": "503"}, "set image deployment/japp app=japp-tracker:old"),
         (
+            {"RELEASE_POD_ID": "sha256:unexpected"},
+            "set image deployment/japp app=japp-tracker:old",
+        ),
+        (
+            {"PUBLIC_DNS_IP": "192.0.2.11"},
+            "set image deployment/japp app=japp-tracker:old",
+        ),
+        (
             {"RELEASE_POD_IMAGE": "japp-tracker:old"},
             "set image deployment/japp app=japp-tracker:old",
         ),
         ({"DUCKDNS_STATUS": "1"}, "set image deployment/japp app=japp-tracker:old"),
         ({"DOCKER_BUILD_STATUS": "1"}, "docker build"),
+        ({"EXPORT_STATUS": "1"}, "ctr images export"),
     ],
 )
 def test_failure_stops_or_restores_app_without_database_rollback(
@@ -286,6 +317,9 @@ def test_failure_stops_or_restores_app_without_database_rollback(
     if "condition=complete" in expected:
         assert "expansion revisions may already have been applied" in result.stderr
         assert "kubectl kustomize" not in joined
+    if "ctr images export" in expected:
+        assert "kubectl kustomize" not in joined
+        assert "Deployment was not updated" in result.stderr
     if "set image deployment" in expected:
         assert "rollout status deployment/japp" in joined
 
@@ -333,13 +367,20 @@ def test_recovery_reports_if_restored_image_does_not_match_previous(tmp_path):
     assert "Previous application image restoration failed" in result.stderr
 
 
-def test_recovery_reports_if_running_pods_do_not_use_previous_image(tmp_path):
-    result, _ = _run_deploy(
-        tmp_path, HEALTH_STATUS="1", RESTORED_POD_IMAGE="japp-tracker:unexpected"
-    )
+@pytest.mark.parametrize(
+    "failure",
+    [
+        {"RESTORED_POD_IMAGE": "japp-tracker:unexpected"},
+        {"RESTORED_POD_ID": "sha256:unexpected"},
+        {"ROLLBACK_IMPORT_STATUS": "1"},
+    ],
+)
+def test_recovery_reports_if_running_pods_cannot_be_verified(tmp_path, failure):
+    result, _ = _run_deploy(tmp_path, HEALTH_STATUS="1", **failure)
 
     assert result.returncode != 0
     assert "Previous application image restoration failed" in result.stderr
+    assert "Rollback archive retained on the node" in result.stderr
 
 
 def test_contract_migration_is_not_approved_by_default(tmp_path):

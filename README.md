@@ -245,8 +245,9 @@ The script builds and transfers a unique `japp-tracker:aws-<release-id>` image
 over SSH. It preserves the existing application secret key when possible,
 creates the application Secret from Terraform outputs, and uses the same image
 for the classified migration job and the app Deployment. After rollout it
-checks that the ready app pods use the release image, updates DuckDNS, and
-requires HTTP 200 from both `/healthz` and `/readyz` over HTTPS. Expand migrations can run
+checks that the ready app pods report the migration job's image ID, updates
+DuckDNS, verifies that DNS points to the EC2 node, and requires HTTP 200 from
+both `/healthz` and `/readyz` on that node over trusted HTTPS. Expand migrations can run
 automatically. If a pending contract/destructive migration exists, the job first
 applies only the permitted expansion prefix and then stops. Review the migration
 and database state before explicitly approving a rerun:
@@ -265,12 +266,13 @@ If the migration job fails or stops for approval, inspect its logs and confirm
 which revisions were applied before retrying. Database changes are never
 automatically reversed.
 
-If a later release step fails, the script restores the prior image reference,
-waits for rollout, and checks the ready pods and both HTTPS endpoints before
-reporting recovery. Retain the previous image in the node's image store for
-rollback; avoid reusing release tags. Review compatibility with the current
-schema before manually restoring an older app. Changes to ConfigMaps, Ingress,
-or certificate resources must be reviewed and recovered separately.
+Before rollout, the script archives the previous image on the node. If the
+release fails after that point, it reimports the archive, restores the prior
+reference, and checks the previous running image ID and both HTTPS endpoints.
+If recovery cannot be verified, it prints the retained archive path for manual
+recovery. Review compatibility with the current schema before manually
+restoring an older app. Changes to ConfigMaps, Ingress, or certificate resources
+must be reviewed and recovered separately.
 
 ### Verify the release
 
