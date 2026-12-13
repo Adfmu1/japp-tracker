@@ -1,10 +1,10 @@
 data "aws_ami" "ubuntu" {
-  most_recent = true
+  most_recent = false
   owners      = ["099720109477"]
 
   filter {
     name   = "name"
-    values = ["ubuntu/images/hvm-ssd-gp3/ubuntu-noble-24.04-amd64-server-*"]
+    values = ["ubuntu/images/hvm-ssd-gp3/ubuntu-noble-24.04-amd64-server-20261203"]
   }
 
   filter {
@@ -31,7 +31,7 @@ resource "local_sensitive_file" "ssh_private_key" {
 
 resource "aws_instance" "k0s" {
   ami                         = data.aws_ami.ubuntu.id
-  instance_type               = "t3.medium"
+  instance_type               = "t3.small"
   subnet_id                   = aws_subnet.public.id
   vpc_security_group_ids      = [aws_security_group.ec2.id]
   key_name                    = aws_key_pair.this.key_name
