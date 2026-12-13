@@ -139,39 +139,89 @@ API handlers use the JSON error shape `{"error": {"message": "..."}}`. Check the
 
 **Create is not idempotent.** If a `POST` times out or the response is lost, check whether the application was created before trying again. A blind retry can create a duplicate.
 
-### curl examples
+### Python examples
 
-Use Bash and curl 8.3 or later. Set `JAPP_URL` to your instance's HTTPS origin. The prompt keeps the key out of shell history, and curl expands it into the header without putting it in the command-line arguments.
+These examples use only the Python standard library. Set `JAPP_URL` to your instance's HTTPS origin and `JAPP_API_KEY` in your environment, or the script will prompt for the key without displaying it.
 
-```bash
-JAPP_URL='https://japp.example.com'
-read -rs -p 'Japp API key: ' JAPP_API_KEY
-printf '\n'
-export JAPP_API_KEY
+```python
+import getpass
+import json
+import os
+from urllib.error import HTTPError
+from urllib.parse import urlencode
+from urllib.request import Request, urlopen
 
-japp() {
-  curl --silent --show-error --fail-with-body --proto '=https' \
-    --variable '%JAPP_API_KEY' --expand-header 'Authorization: Bearer {{JAPP_API_KEY}}' \
-    "$@"
-}
+origin = os.environ.get("JAPP_URL", "https://japp.example.com").rstrip("/")
+if not origin.startswith("https://"):
+    raise ValueError("JAPP_URL must use HTTPS")
 
-# List matching applications.
-japp --get "$JAPP_URL/api/v1/applications" \
-  --data-urlencode 'q=Example' --data-urlencode 'per_page=20'
+base_url = f"{origin}/api/v1/applications"
+api_key = os.environ.get("JAPP_API_KEY") or getpass.getpass("Japp API key: ")
 
-# Create an application. Copy the UUID from data.id in the response.
-japp --json '{"name":"Systems Engineer","company":"Example","salary_min":90000}' \
-  "$JAPP_URL/api/v1/applications"
 
-read -r -p 'New application ID: ' APPLICATION_ID
-APPLICATION_URL="$JAPP_URL/api/v1/applications/$APPLICATION_ID"
+def api_request(method, path="", *, params=None, data=None):
+    url = f"{base_url}{path}"
+    if params:
+        url = f"{url}?{urlencode(params)}"
 
-japp "$APPLICATION_URL"
-japp --request PATCH --json '{"stage":"Interview"}' "$APPLICATION_URL"
-japp --request DELETE "$APPLICATION_URL"
-
-unset JAPP_API_KEY
+    body = json.dumps(data).encode("utf-8") if data is not None else None
+    request = Request(
+        url,
+        data=body,
+        headers={
+            "Authorization": f"Bearer {api_key}",
+            "Content-Type": "application/json",
+        },
+        method=method,
+    )
+    try:
+        with urlopen(request, timeout=20) as response:
+            if response.status == 204:
+                return None
+            return json.loads(response.read())
+    except HTTPError as error:
+        details = error.read().decode("utf-8", errors="replace")
+        raise RuntimeError(f"Japp returned HTTP {error.code}: {details}") from error
 ```
+
+List matching applications:
+
+```python
+result = api_request("GET", params={"q": "Example", "per_page": 20})
+print(json.dumps(result["data"], indent=2))
+```
+
+Create an application and copy its UUID from the response:
+
+```python
+created = api_request(
+    "POST",
+    data={
+        "name": "Systems Engineer",
+        "company": "Example",
+        "salary_min": 90000,
+    },
+)
+application_id = created["data"]["id"]
+print(application_id)
+```
+
+Use the UUID to get, update, or permanently delete that application:
+
+```python
+application_path = f"/{application_id}"
+
+application = api_request("GET", application_path)
+updated = api_request(
+    "PATCH",
+    application_path,
+    data={"stage": "Interview"},
+)
+# Permanent deletion; this cannot be undone.
+api_request("DELETE", application_path)
+```
+
+`POST` is not idempotent: if a request times out, check whether the application was created before retrying. A blind retry can create a duplicate.
 
 ## Tests and checks
 
