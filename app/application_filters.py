@@ -122,13 +122,12 @@ def _application_query(
         user_id=user_id if user_id is not None else current_user.id
     )
     if search:
-        escaped_search = search.strip().replace("%", r"\%").replace("_", r"\_")
-        search_pattern = f"%{escaped_search}%"
+        term = search.strip()
         query = query.filter(
             db.or_(
-                JobApplication.name.ilike(search_pattern, escape="\\"),
-                JobApplication.company.ilike(search_pattern, escape="\\"),
-                JobApplication.description.ilike(search_pattern, escape="\\"),
+                JobApplication.name.icontains(term, autoescape=True),
+                JobApplication.company.icontains(term, autoescape=True),
+                JobApplication.description.icontains(term, autoescape=True),
             )
         )
     if selected_stage:

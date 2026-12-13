@@ -173,7 +173,7 @@ Run the test suite and lint checks locally:
 
 ```sh
 python -m pip install -r requirements.txt pytest
-SECRET_KEY='local-test-secret-change-me' DB_URL='sqlite:///:memory:' python -m pytest
+SECRET_KEY='local-test-secret-key-at-least-32-characters' DB_URL='sqlite:///:memory:' python -m pytest
 ruff check .
 ruff format --check .
 ```

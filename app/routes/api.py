@@ -58,7 +58,7 @@ def authenticate():
             if limited("api-ip", get_remote_address()):
                 return error("Rate limit exceeded.", 429)
             return error("Invalid or missing API key.", 401)
-        if limited("api-key", key.user_id):
+        if limited("api-key", key.secret_hash):
             return error("Rate limit exceeded.", 429)
     except Exception:
         current_app.logger.exception("API rate-limit or authentication failure")
