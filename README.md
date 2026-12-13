@@ -16,11 +16,13 @@ See the [AWS deployment README on `aws-deployment`](https://github.com/Adfmu1/ja
 ## What you can do
 
 - Register and sign in to a personal account.
-- Add, edit, search, and delete job applications.
+- Add and edit applications from the list or a dedicated details page; permanently delete them after confirming.
 - Track the company, position, notes, salary range, and application stage.
-- Filter your list by stage and salary range.
+- Archive and restore applications without changing their stage or other details. The application list defaults to unarchived applications and switches to an Archived view; archived cards have a subtle gray treatment.
+- Search and filter either list by stage and salary range, and sort by creation date, last update, or salary.
 - Manage account details and delete your account.
 - Manage applications from an integration using the [JSON API](#application-api).
+- Read the interactive API guide at `/api-docs`.
 
 ## Tech stack and architecture
 
@@ -105,8 +107,9 @@ Send a JSON object with `Content-Type: application/json` for `POST` and `PATCH`.
 | `description` | Optional text. Omit on create or send `null` to store an empty string. |
 | `salary_min`, `salary_max` | Optional integers from `0` to `2147483647`. Use `null` to clear either bound. If both are set, `salary_max` must be at least `salary_min`. |
 | `stage` | Nonblank string of at most 120 characters. Defaults to `0. Draft` when omitted on create. |
+| `archived` | JSON boolean. Defaults to `false` on create; omitting it on PATCH preserves the stored value. Set it to `true` to archive or `false` to unarchive. |
 
-Unknown fields are rejected. A partial update validates the resulting salary range against any bound already stored.
+Unknown fields are rejected. A partial update validates the resulting salary range against any bound already stored. Archiving preserves the application’s stage and details, and its item URL remains available.
 
 ### List filters and pagination
 
@@ -114,9 +117,12 @@ Unknown fields are rejected. A partial update validates the resulting salary ran
 |---|---|
 | `q` | Case-insensitive substring search across name, company, and description. |
 | `stage` | Exact stage match. URL-encode spaces and other special characters. |
+| `archived` | `true` for archived applications or `false` for unarchived applications. Omit to include both. |
 | `salary_min`, `salary_max` | Nonnegative integer bounds. Matches applications whose stored salary range overlaps the requested one. A missing bound is open-ended; applications with no salary information are excluded when filtering by salary. |
 | `sort` | `created_desc` (default), `created_asc`, `updated_desc`, `updated_asc`, `salary_desc`, or `salary_asc`. Salary sorting uses `salary_min` and places missing minimums last. Unsupported values fall back to `created_desc`. |
 | `page`, `per_page` | Pages start at `1`. The default page size is `20`, with an allowed range of `1`–`100`. |
+
+The browser list opens in **Unarchived** mode. Its **Show archived** / **Show unarchived** control preserves the current search, stage, salary filters, and sort. The API behaves differently for compatibility: omitting `archived` returns both archived and unarchived applications.
 
 ### Errors and limits
 
@@ -176,6 +182,7 @@ python -m pip install -r requirements.txt pytest
 SECRET_KEY='local-test-secret-key-at-least-32-characters' DB_URL='sqlite:///:memory:' python -m pytest
 ruff check .
 ruff format --check .
+python -m pyright --pythonpath "$(command -v python)"
 ```
 
-CI runs tests and Ruff checks on pushes and pull requests targeting `main`; a separate job runs Bandit and `pip-audit`. The badge reports the workflow’s latest status, not a guarantee about every commit or deployment.
+CI runs tests, Ruff lint and format checks, and Pyright on pushes and pull requests targeting `main`; a separate job runs Bandit and `pip-audit`. The badge reports the workflow’s latest status, not a guarantee about every commit or deployment.

@@ -6,7 +6,7 @@ from flask_login import LoginManager
 from flask_migrate import Migrate
 from flask_wtf import CSRFProtect
 
-from .config import Config, get_config
+from .config import get_config
 from .extensions import limiter
 from .models import User, db
 from .observability import (
@@ -38,7 +38,7 @@ def load_user(user_id: str) -> User | None:
         return None
 
 
-def create_app(config_object: type[Config] | None = None) -> Flask:
+def create_app(config_object: type | None = None) -> Flask:
     app = RequestAwareFlask(__name__)
     app.config.from_object(config_object or get_config())
     configure_json_logging(app)
@@ -58,7 +58,8 @@ def create_app(config_object: type[Config] | None = None) -> Flask:
     csrf.exempt(api_bp)
     limiter.init_app(app)
     login_manager.init_app(app)
-    login_manager.login_view = "auth.login"
+    # Flask-Login initializes this to None but expects an endpoint name here.
+    login_manager.login_view = "auth.login"  # pyright: ignore[reportAttributeAccessIssue]
 
     @app.errorhandler(429)
     def ratelimit_handler(error: Exception) -> tuple[str, int]:

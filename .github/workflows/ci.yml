@@ -17,7 +17,7 @@ concurrency:
 
 jobs:
   quality:
-    name: Tests and lint
+    name: Tests, lint, and types
     runs-on: ubuntu-latest
     env:
       SECRET_KEY: ci-test-secret-key-that-is-at-least-32-characters
@@ -34,7 +34,7 @@ jobs:
           cache-dependency-path: requirements.txt
 
       - name: Install project dependencies
-        run: python -m pip install -r requirements.txt pytest
+        run: python -m pip install -r requirements.txt pytest pyright==1.1.414
 
       - name: Run tests
         run: python -m pytest
@@ -43,6 +43,9 @@ jobs:
         run: |
           ruff check .
           ruff format --check .
+
+      - name: Check types
+        run: python -m pyright --pythonpath "$(command -v python)"
 
   security:
     name: Code and dependency security
