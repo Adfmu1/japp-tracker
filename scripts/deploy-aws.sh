@@ -15,12 +15,23 @@ fi
 
 KEY_PATH="$(terraform -chdir="$TF_DIR" output -raw ssh_private_key_path)"
 PUBLIC_IP="$(terraform -chdir="$TF_DIR" output -raw public_ip)"
+SSH=(ssh -i "$KEY_PATH" -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new "ubuntu@$PUBLIC_IP")
+
+if ! PREVIOUS_IMAGE="$("${SSH[@]}" \
+  "sudo k0s kubectl -n japp get deployment japp --ignore-not-found -o jsonpath='{.spec.template.spec.containers[?(@.name==\"app\")].image}'")"; then
+  printf 'Unable to inspect the japp Deployment. Check SSH and Kubernetes access before retrying.\n' >&2
+  exit 1
+fi
+if [[ -z "$PREVIOUS_IMAGE" ]]; then
+  printf 'No deployed japp app image found. See "Prepare a fresh cluster" in README.md before running a release.\n' >&2
+  exit 1
+fi
+
 DB_ENDPOINT="$(terraform -chdir="$TF_DIR" output -raw db_endpoint)"
 DB_PASSWORD="$(terraform -chdir="$TF_DIR" output -raw db_password)"
 DB_USERNAME="$(terraform -chdir="$TF_DIR" output -raw db_username)"
 DB_NAME="$(terraform -chdir="$TF_DIR" output -raw db_name)"
 
-SSH=(ssh -i "$KEY_PATH" -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new "ubuntu@$PUBLIC_IP")
 SECRET_FILE="$(mktemp)"
 TOKEN_FILE="$(mktemp)"
 chmod 600 "$SECRET_FILE"
@@ -79,13 +90,6 @@ MIGRATION_JOB="$("${SSH[@]}" \
 if ! "${SSH[@]}" \
   "sudo k0s kubectl -n japp wait --for=condition=complete ${MIGRATION_JOB#job/} --timeout=5m"; then
   printf 'Migration job failed. Permitted expansion revisions may already have been applied; database changes are never automatically reversed. Check the job output securely before retrying.\n' >&2
-  exit 1
-fi
-
-PREVIOUS_IMAGE="$("${SSH[@]}" \
-  "sudo k0s kubectl -n japp get deployment japp -o jsonpath='{.spec.template.spec.containers[?(@.name==\"app\")].image}'")"
-if [[ -z "$PREVIOUS_IMAGE" ]]; then
-  printf 'Unable to determine deployed application image for rollback.\n' >&2
   exit 1
 fi
 

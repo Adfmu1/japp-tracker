@@ -41,6 +41,13 @@ esac
 printf 'ssh %s\\n' "$*" >>"$COMMAND_LOG"
 case "$*" in
   *'get deployment japp'*)
+    if [[ "${DEPLOYMENT_MISSING:-0}" == 1 ]]; then
+      if [[ "$*" != *'--ignore-not-found'* ]]; then
+        printf 'Error from server (NotFound): deployment japp not found\\n' >&2
+        exit 1
+      fi
+      exit 0
+    fi
     if [[ -f "$IMAGE_CALLS_FILE" ]]; then
       image_calls="$(cat "$IMAGE_CALLS_FILE")"
     else
@@ -152,6 +159,18 @@ def test_missing_duckdns_token_stops_before_terraform_or_cluster_changes(tmp_pat
 
     assert result.returncode != 0
     assert commands == []
+
+
+def test_fresh_cluster_requires_bootstrap_before_release_changes(tmp_path):
+    result, commands = _run_deploy(tmp_path, DEPLOYMENT_MISSING="1")
+
+    assert result.returncode != 0
+    assert "Prepare a fresh cluster" in result.stderr
+    assert any("get deployment japp" in command for command in commands)
+    assert all(
+        command.startswith("terraform ") or "get deployment japp" in command
+        for command in commands
+    )
 
 
 def test_release_orders_migration_rollout_dns_and_https_health(tmp_path):

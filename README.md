@@ -141,11 +141,62 @@ sudo k0s kubectl -n ingress-nginx rollout status daemonset/ingress-nginx-control
 )
 ```
 
-The release script requires an existing `japp` Deployment in namespace `japp`
-so it can read the previous image reference. On a fresh cluster it can run
-database migrations before stopping at that lookup. Use a separately reviewed
-bootstrap procedure for the initial application install before using the
-release script.
+### Install Japp for the first time
+
+The release script requires an existing `japp` Deployment and checks it before
+building the image or running database migrations. For a fresh node, use this
+procedure after cert-manager is ready. Confirm the AWS release commit before
+starting.
+
+1. From the repository root on the operator machine, build and import the image
+   and copy the manifests:
+
+   ```bash
+   set -e -o pipefail
+   key_path="$(terraform -chdir=infra/aws output -raw ssh_private_key_path)"
+   public_ip="$(terraform -chdir=infra/aws output -raw public_ip)"
+   node=(ssh -i "$key_path" -o IdentitiesOnly=yes "ubuntu@$public_ip")
+   docker build --platform linux/amd64 --tag japp-tracker:aws .
+   docker save japp-tracker:aws | "${node[@]}" 'sudo k0s ctr images import -'
+   tar -cf - k8s/base k8s/aws | "${node[@]}" \
+     'sudo mkdir -p /tmp/japp-tracker && sudo tar -xf - -C /tmp/japp-tracker'
+   ```
+
+2. On the node, create the namespace and migration configuration:
+
+   ```bash
+   cd /tmp/japp-tracker
+   sudo k0s kubectl apply -f k8s/base/namespace.yaml -f k8s/base/app-config.yaml
+   ```
+
+   Create `japp-secrets` in namespace `japp` with
+   `sudo k0s kubectl -n japp create secret generic japp-secrets --from-env-file=PATH`.
+   Use a temporary file with mode `0600`, then remove it. Include `SECRET_KEY`
+   (generate with `openssl rand -hex 32` for a new cluster), `DB_URL`
+   (a `postgresql://` URL built from the Terraform `db_username`, `db_password`,
+   `db_endpoint`, and `db_name` outputs, with credentials and database name
+   URL-encoded), and `CONTRACT_MIGRATION_APPROVED=false`. Preserve the existing
+   secret key if retrying a partial install.
+
+3. On the node, run the migration job and wait for completion **before**
+   applying the app manifests:
+
+   ```bash
+   set -e -o pipefail
+   migration_job="$(
+     sed 's#japp-tracker:0.1.0#japp-tracker:aws#g' k8s/base/migration-job.yaml |
+       sudo k0s kubectl create -f - -o name
+   )"
+   sudo k0s kubectl -n japp wait --for=condition=complete "$migration_job" --timeout=5m
+   sudo k0s kubectl apply -k k8s/aws
+   sudo k0s kubectl -n japp rollout status deployment/japp --timeout=5m
+   ```
+
+   If migration fails or stops for approval, review its logs and database state
+   before continuing.
+
+4. Update DuckDNS to the new public IP. Follow [Verify the release](#verify-the-release)
+   and wait for the certificate and both HTTPS checks to succeed.
 
 ## Release to an existing deployment
 
