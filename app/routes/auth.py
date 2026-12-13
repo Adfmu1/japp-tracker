@@ -2,7 +2,6 @@ from urllib.parse import unquote, urljoin, urlsplit
 
 from flask import (
     Blueprint,
-    Response,
     flash,
     redirect,
     render_template,
@@ -11,6 +10,7 @@ from flask import (
 )
 from flask_login import current_user, login_required, login_user, logout_user
 from sqlalchemy.exc import IntegrityError
+from werkzeug.wrappers import Response
 
 from ..extensions import limiter, login_rate_limit_key
 from ..forms import LoginForm, RegistrationForm
@@ -46,19 +46,20 @@ def login() -> str | Response:
         return redirect(url_for("main.index"))
 
     form = LoginForm()
-    if form.validate_on_submit():
+    username, password = form.username.data, form.password.data
+    if form.validate_on_submit() and username is not None and password is not None:
         user = db.session.execute(
-            db.select(User).filter_by(username=form.username.data.strip())
+            db.select(User).filter_by(username=username.strip())
         ).scalar_one_or_none()
 
         if user is None:
             # Spend the same time as a real verification to avoid revealing
             # which usernames exist.
-            verify_dummy_password(form.password.data)
+            verify_dummy_password(password)
             flash("Invalid username or password.", "error")
             return render_template("login.html", form=form)
 
-        if not user.check_password(form.password.data):
+        if not user.check_password(password):
             flash("Invalid username or password.", "error")
             return render_template("login.html", form=form)
 
@@ -88,21 +89,27 @@ def register() -> str | Response:
         return redirect(url_for("main.index"))
 
     form = RegistrationForm()
-    if form.validate_on_submit():
-        username = form.username.data.strip()
-        email = form.email.data.strip().lower()
+    username, email, password = form.username.data, form.email.data, form.password.data
+    if (
+        form.validate_on_submit()
+        and username is not None
+        and email is not None
+        and password is not None
+    ):
+        username = username.strip()
+        email = email.strip().lower()
 
         if db.session.execute(
             db.select(User).filter_by(username=username)
         ).scalar_one_or_none():
-            form.username.errors.append("Username already taken.")
+            form.username.errors = [*form.username.errors, "Username already taken."]
         elif db.session.execute(
             db.select(User).filter_by(email=email)
         ).scalar_one_or_none():
-            form.email.errors.append("Email already registered.")
+            form.email.errors = [*form.email.errors, "Email already registered."]
         else:
             user = User(username=username, email=email)
-            user.set_password(form.password.data)
+            user.set_password(password)
             db.session.add(user)
             try:
                 db.session.commit()

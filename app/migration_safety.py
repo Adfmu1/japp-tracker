@@ -83,7 +83,7 @@ def inspect_migration_state(
 ) -> MigrationPlan:
     try:
         current_heads = MigrationContext.configure(connection).get_current_heads()
-        current_revisions = list(current_heads) or "base"
+        current_revisions = tuple(current_heads) or "base"
         pending_revisions = list(
             reversed(
                 list(script_directory.iterate_revisions("heads", current_revisions))

@@ -1,8 +1,9 @@
 from pathlib import Path
+from typing import cast
 
 import pytest
 from alembic.config import Config
-from alembic.script import ScriptDirectory
+from alembic.script import Script, ScriptDirectory
 from sqlalchemy import create_engine, text
 
 from app.migration_safety import (
@@ -44,7 +45,7 @@ def test_existing_migrations_have_supported_explicit_classifications():
 
     plan = create_migration_plan(scripts.walk_revisions())
 
-    assert len(plan.pending_revisions) == 2
+    assert len(plan.pending_revisions) == 4
     assert all(
         isinstance(revision.classification, MigrationClassification)
         for revision in plan.pending_revisions
@@ -170,7 +171,7 @@ def test_unclassified_or_unknown_revision_fails_closed(classification):
     )()
 
     with pytest.raises(MigrationClassificationError, match="bad_revision"):
-        create_migration_plan([revision])
+        create_migration_plan([cast(Script, revision)])
 
 
 def test_database_state_failure_returns_non_sensitive_error(tmp_path):

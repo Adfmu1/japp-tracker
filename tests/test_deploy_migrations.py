@@ -40,7 +40,7 @@ def test_migration_inspection_uses_registered_migrate_instance(monkeypatch):
 
     assert plan.pending_revisions == ()
     assert observed["connection"].closed
-    assert observed["script_directory"].get_heads() == ["31efa3e70c8b"]
+    assert observed["script_directory"].get_heads() == ["8b7dcf3a5e12"]
 
 
 def test_upgrade_uses_registered_migrate_instance(monkeypatch):

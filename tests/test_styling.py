@@ -114,7 +114,7 @@ def test_tailwind_build_contains_responsive_utility_classes():
     assert ".flex" in css
     assert ".grid" in css
     assert ".sticky" in css
-    assert ".sm\\:grid-cols-2" in css
+    assert ".grid-cols-3" in css
     assert "auto-fit" in css
     assert "min(100%,20rem)" in css
 
@@ -137,11 +137,11 @@ def test_application_template_uses_sticky_filters_and_responsive_cards():
     assert "application-card" in card
 
 
-def test_application_edit_and_delete_sections_use_responsive_columns():
-    template = (ROOT / "app/templates/application_form.html").read_text()
+def test_application_details_and_delete_sections_use_responsive_columns():
+    template = (ROOT / "app/templates/application_detail.html").read_text()
     css = (ROOT / "app/static/css/input.css").read_text()
 
-    assert 'class="application-edit-layout{{' in template
+    assert 'class="application-edit-layout application-edit-layout-edit"' in template
     assert ".application-edit-layout" in css
     assert "grid-template-columns: minmax(0, 2fr) minmax(16rem, 1fr)" in css
 

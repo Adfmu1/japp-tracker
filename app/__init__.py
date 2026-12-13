@@ -7,7 +7,7 @@ from flask_migrate import Migrate
 from flask_wtf import CSRFProtect
 from werkzeug.middleware.proxy_fix import ProxyFix
 
-from .config import Config, get_config
+from .config import get_config
 from .deploy_migrations import register_deploy_migrations_command
 from .extensions import limiter
 from .models import User, db
@@ -17,6 +17,7 @@ from .observability import (
     mark_request_failure,
 )
 from .routes.account import bp as account_bp
+from .routes.api import bp as api_bp
 from .routes.applications import bp as applications_bp
 from .routes.auth import bp as auth_bp
 from .routes.main import bp as main_bp
@@ -39,7 +40,7 @@ def load_user(user_id: str) -> User | None:
         return None
 
 
-def create_app(config_object: type[Config] | None = None) -> Flask:
+def create_app(config_object: type | None = None) -> Flask:
     app = RequestAwareFlask(__name__)
     app.config.from_object(config_object or get_config())
     trusted_proxy_count = app.config.get("TRUSTED_PROXY_COUNT", 0)
@@ -64,9 +65,11 @@ def create_app(config_object: type[Config] | None = None) -> Flask:
     Migrate(app, db)
     register_deploy_migrations_command(app)
     csrf.init_app(app)
+    csrf.exempt(api_bp)
     limiter.init_app(app)
     login_manager.init_app(app)
-    login_manager.login_view = "auth.login"
+    # Flask-Login initializes this to None but expects an endpoint name here.
+    login_manager.login_view = "auth.login"  # pyright: ignore[reportAttributeAccessIssue]
 
     @app.errorhandler(429)
     def ratelimit_handler(error: Exception) -> tuple[str, int]:
@@ -89,5 +92,6 @@ def create_app(config_object: type[Config] | None = None) -> Flask:
     app.register_blueprint(auth_bp)
     app.register_blueprint(account_bp)
     app.register_blueprint(applications_bp)
+    app.register_blueprint(api_bp)
 
     return app

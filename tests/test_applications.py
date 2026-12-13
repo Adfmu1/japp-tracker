@@ -1,3 +1,4 @@
+import re
 import uuid
 from datetime import UTC, datetime, timedelta
 
@@ -65,15 +66,113 @@ def login(client, user_id):
         session["_fresh"] = True
 
 
-def test_applications_include_edit_link(client):
+def test_application_card_shows_dates_and_links_to_details(client):
     user_id, application_id = create_application(client)
+    with client.application.app_context():
+        application = db.session.get_one(JobApplication, application_id)
+        application.created_at = datetime(2026, 1, 1, tzinfo=UTC)
+        application.updated_at = datetime(2026, 2, 1, tzinfo=UTC)
+        db.session.commit()
     login(client, user_id)
 
     response = client.get("/applications")
 
     assert response.status_code == 200
-    assert f"/applications/{application_id}/edit" in response.text
+    assert f'href="/applications/{application_id}"' in response.text
+    assert "View application" in response.text
+    assert "Created" in response.text and "2026-01-01" in response.text
+    assert "Last updated" in response.text and "2026-02-01" in response.text
+    assert f"/applications/{application_id}/edit" not in response.text
     assert f"/applications/{application_id}/delete" not in response.text
+
+
+def test_archive_checkbox_moves_the_application_and_preserves_list_context(
+    client, monkeypatch
+):
+    user_id, application_id = create_application(
+        client, name="Platform Engineer", stage="Interview"
+    )
+    _, unarchived_id = create_application(client, owner_id=user_id, stage="Draft")
+    with client.application.app_context():
+        application = db.session.get_one(JobApplication, application_id)
+        application.salary_min = 75000
+        application.created_at = datetime(2026, 1, 1, tzinfo=UTC)
+        application.updated_at = datetime(2026, 1, 2, tzinfo=UTC)
+        db.session.commit()
+    login(client, user_id)
+    monkeypatch.setitem(client.application.config, "WTF_CSRF_ENABLED", True)
+    path = f"/applications/{application_id}"
+    filters = "q=Platform&stage=Interview&salary_min=50000&sort=updated_desc"
+    detail = client.get(f"{path}?{filters}")
+    form = detail.text.split(f'action="{path}/archive?', 1)[1].split("</form>", 1)[0]
+    token = re.search(r'name="csrf_token" type="hidden" value="([^"]+)"', form)
+    assert token is not None
+    assert 'type="checkbox"' in form
+    assert "checked" not in form
+
+    assert client.post(f"{path}/archive", data={"archived": "true"}).status_code == 400
+    assert client.get(f"{path}/archive").status_code == 405
+    assert (
+        client.post(
+            f"{path}/archive",
+            data={"csrf_token": token.group(1), "archived": "invalid"},
+        ).status_code
+        == 400
+    )
+    response = client.post(
+        f"{path}/archive?{filters}",
+        data={"csrf_token": token.group(1), "archived": "true"},
+    )
+    assert response.headers["Location"] == f"{path}?{filters}"
+    detail = client.get(response.headers["Location"])
+    assert "Application archived." in detail.text
+    assert f'href="/applications?{filters.replace("&", "&amp;")}"' in detail.text
+    assert re.search(r'<input[^>]*\bchecked\b[^>]*name="archived"', detail.text)
+    with client.application.app_context():
+        application = db.session.get_one(JobApplication, application_id)
+        assert application.updated_at.date() > datetime(2026, 1, 2).date()
+
+    normal_list = client.get("/applications")
+    assert f"application-{application_id}-title" not in normal_list.text
+    assert f"application-{unarchived_id}-title" in normal_list.text
+    assert 'value="Interview"' not in normal_list.text
+    assert 'name="archived" value="true"' in normal_list.text
+
+    archived_list = client.get(f"/applications?{filters}&archived=true")
+    assert f"application-{application_id}-title" in archived_list.text
+    assert f"application-{unarchived_id}-title" not in archived_list.text
+    assert 'value="Draft"' not in archived_list.text
+    assert 'name="archived" value="false"' in archived_list.text
+    assert 'href="/applications?archived=true">Clear filters' in archived_list.text
+
+    archived_context = f"{filters}&archived=true"
+    response = client.post(
+        f"{path}/archive?{archived_context}", data={"csrf_token": token.group(1)}
+    )
+    assert response.headers["Location"] == f"{path}?{archived_context}"
+    assert "Application unarchived." in client.get(response.headers["Location"]).text
+    assert f"application-{application_id}-title" in client.get("/applications").text
+    with client.application.app_context():
+        application = db.session.get_one(JobApplication, application_id)
+        assert application.archived is False
+        assert application.stage == "Interview"
+        assert application.salary_min == 75000
+        assert application.created_at.date().isoformat() == "2026-01-01"
+        assert application.updated_at.date() > application.created_at.date()
+
+
+def test_cannot_archive_another_users_application(client):
+    _, application_id = create_application(client)
+    other_user_id, _ = create_application(client)
+    login(client, other_user_id)
+
+    response = client.post(
+        f"/applications/{application_id}/archive", data={"archived": "true"}
+    )
+
+    assert response.status_code == 404
+    with client.application.app_context():
+        assert db.session.get_one(JobApplication, application_id).archived is False
 
 
 @pytest.mark.parametrize(
@@ -93,14 +192,14 @@ def test_applications_sort_options(client, sort, expected_order):
     _, recent_id = create_application(client, owner_id=user_id, name="Recently updated")
     base_time = datetime(2026, 1, 1, tzinfo=UTC)
     with client.application.app_context():
-        db.session.get(JobApplication, oldest_id).salary_min = 50000
-        db.session.get(JobApplication, earlier_id).salary_min = 150000
+        db.session.get_one(JobApplication, oldest_id).salary_min = 50000
+        db.session.get_one(JobApplication, earlier_id).salary_min = 150000
         for application_id, created_days_ago, updated_days_ago in (
             (oldest_id, 3, 2),
             (earlier_id, 2, 3),
             (recent_id, 1, 1),
         ):
-            application = db.session.get(JobApplication, application_id)
+            application = db.session.get_one(JobApplication, application_id)
             application.created_at = base_time - timedelta(days=created_days_ago)
             application.updated_at = base_time - timedelta(days=updated_days_ago)
         db.session.commit()
@@ -118,10 +217,10 @@ def test_applications_default_to_newest_created_first(client):
     user_id, oldest_id = create_application(client, name="Oldest")
     _, newest_id = create_application(client, owner_id=user_id, name="Newest")
     with client.application.app_context():
-        db.session.get(JobApplication, oldest_id).created_at = datetime(
+        db.session.get_one(JobApplication, oldest_id).created_at = datetime(
             2026, 1, 1, tzinfo=UTC
         )
-        db.session.get(JobApplication, newest_id).created_at = datetime(
+        db.session.get_one(JobApplication, newest_id).created_at = datetime(
             2026, 1, 2, tzinfo=UTC
         )
         db.session.commit()
@@ -140,12 +239,12 @@ def test_sort_ties_fall_back_to_newest_created_first(client):
     )
     matching_update = datetime(2026, 1, 1, tzinfo=UTC)
     with client.application.app_context():
-        db.session.get(JobApplication, oldest_id).updated_at = matching_update
-        db.session.get(JobApplication, newest_id).updated_at = matching_update
-        db.session.get(JobApplication, oldest_id).created_at = datetime(
+        db.session.get_one(JobApplication, oldest_id).updated_at = matching_update
+        db.session.get_one(JobApplication, newest_id).updated_at = matching_update
+        db.session.get_one(JobApplication, oldest_id).created_at = datetime(
             2025, 1, 1, tzinfo=UTC
         )
-        db.session.get(JobApplication, newest_id).created_at = datetime(
+        db.session.get_one(JobApplication, newest_id).created_at = datetime(
             2025, 1, 2, tzinfo=UTC
         )
         db.session.commit()
@@ -161,7 +260,7 @@ def test_sort_ties_fall_back_to_newest_created_first(client):
 def test_sort_preserves_existing_filters_and_is_carried_to_application_links(client):
     user_id, application_id = create_application(client)
     with client.application.app_context():
-        application = db.session.get(JobApplication, application_id)
+        application = db.session.get_one(JobApplication, application_id)
         application.salary_min = 75000
         application.salary_max = 100000
         db.session.commit()
@@ -177,9 +276,10 @@ def test_sort_preserves_existing_filters_and_is_carried_to_application_links(cli
     assert 'value="0. Draft" selected' in response.text
     assert 'value="50000"' in response.text
     assert 'value="150000"' in response.text
-    edit_link = response.text.split(f"/applications/{application_id}/edit?", 1)[1]
-    assert "q=Developer&amp;stage=0.+Draft&amp;salary_min=50000" in edit_link
-    assert "sort=salary_asc" in edit_link
+    assert (
+        f'href="/applications/{application_id}?q=Developer&amp;stage=0.+Draft'
+        '&amp;salary_min=50000&amp;salary_max=150000&amp;sort=salary_asc"'
+    ) in response.text
 
 
 def test_invalid_sort_falls_back_to_default(client):
@@ -202,8 +302,8 @@ def test_applications_stage_filter_lists_and_filters_owned_stages(client):
     response = client.get("/applications?stage=1.%20Applied")
 
     assert response.status_code == 200
-    assert f"/applications/{draft_id}/edit" not in response.text
-    assert f"/applications/{applied_id}/edit" in response.text
+    assert f"/applications/{draft_id}" not in response.text
+    assert f'href="/applications/{applied_id}?stage=1.+Applied"' in response.text
     assert "0. Draft" in response.text
     assert "1. Applied" in response.text
     assert "2. Interview" not in response.text
@@ -241,7 +341,7 @@ def test_salary_filter_returns_overlapping_applications(
 ):
     user_id, application_id = create_application(client)
     with client.application.app_context():
-        application = db.session.get(JobApplication, application_id)
+        application = db.session.get_one(JobApplication, application_id)
         application.salary_min = salary_min
         application.salary_max = salary_max
         application.name = f"Salary case {salary_min} {salary_max}"
@@ -257,7 +357,7 @@ def test_salary_filter_returns_overlapping_applications(
 def test_malformed_salary_filter_keeps_other_valid_salary_filter(client):
     user_id, application_id = create_application(client)
     with client.application.app_context():
-        application = db.session.get(JobApplication, application_id)
+        application = db.session.get_one(JobApplication, application_id)
         application.salary_min = 100000
         application.salary_max = 120000
         db.session.commit()
@@ -273,13 +373,13 @@ def test_malformed_salary_filter_keeps_other_valid_salary_filter(client):
 def test_reversed_salary_filter_is_ignored_and_reports_validation(client):
     user_id, matching_id = create_application(client)
     with client.application.app_context():
-        matching = db.session.get(JobApplication, matching_id)
+        matching = db.session.get_one(JobApplication, matching_id)
         matching.name = "Platform Engineer"
         matching.salary_min = 100000
         matching.salary_max = 130000
         db.session.commit()
         _, other_id = create_application(client, owner_id=user_id)
-        other = db.session.get(JobApplication, other_id)
+        other = db.session.get_one(JobApplication, other_id)
         other.name = "Designer"
         other.salary_min = 100000
         other.salary_max = 130000
@@ -298,10 +398,10 @@ def test_salary_filter_never_returns_another_users_applications(client):
     user_id, own_id = create_application(client)
     other_user_id, other_id = create_application(client)
     with client.application.app_context():
-        own = db.session.get(JobApplication, own_id)
+        own = db.session.get_one(JobApplication, own_id)
         own.salary_min = 90000
         own.salary_max = 120000
-        other = db.session.get(JobApplication, other_id)
+        other = db.session.get_one(JobApplication, other_id)
         other.user_id = other_user_id
         other.salary_min = 90000
         other.salary_max = 120000
@@ -334,7 +434,7 @@ def test_edit_updates_owned_application(client):
 
     assert response.status_code == 302
     with client.application.app_context():
-        application = db.session.get(JobApplication, application_id)
+        application = db.session.get_one(JobApplication, application_id)
         assert application.name == "Senior Developer"
     assert application.stage == "1. Applied"
 
@@ -396,7 +496,7 @@ def test_edit_rejects_salary_above_database_integer_range(
     assert "Number must be between 0 and 2147483647." in response.text
     assert response.text.count('max="2147483647"') == 2
     with client.application.app_context():
-        application = db.session.get(JobApplication, application_id)
+        application = db.session.get_one(JobApplication, application_id)
         assert application.name == "Developer"
         assert application.salary_min is None
         assert application.salary_max is None
@@ -411,15 +511,34 @@ def test_edit_form_is_prefilled_for_owned_application(client):
     assert response.status_code == 200
     assert 'value="Developer"' in response.text
     assert "Save changes" in response.text
+    assert "Delete application" not in response.text
 
 
-def test_edit_form_shows_account_style_delete_confirmation(client):
+def test_application_details_show_saved_fields_and_delete_confirmation(client):
     user_id, application_id = create_application(client)
+    with client.application.app_context():
+        application = db.session.get_one(JobApplication, application_id)
+        application.salary_min = 75000
+        application.salary_max = 100000
+        db.session.commit()
     login(client, user_id)
 
-    response = client.get(f"/applications/{application_id}/edit")
+    response = client.get(f"/applications/{application_id}")
 
     assert response.status_code == 200
+    assert response.mimetype == "text/html"
+    for text in (
+        "Developer",
+        "Example",
+        "0. Draft",
+        "Build things",
+        "$75000 – $100000",
+        "Created",
+        "Last updated",
+        "Edit application",
+    ):
+        assert text in response.text
+    assert f'href="/applications/{application_id}/edit"' in response.text
     assert "Delete application" in response.text
     assert "<details" in response.text
     assert "<summary" in response.text
@@ -427,24 +546,66 @@ def test_edit_form_shows_account_style_delete_confirmation(client):
     assert "Confirm deletion" in response.text
 
 
-def test_edit_and_delete_preserve_list_filters(client):
+def test_details_edit_cancel_and_delete_preserve_list_filters(client):
     user_id, application_id = create_application(client)
     login(client, user_id)
-    filters = "q=Engineer&stage=0.+Draft&salary_min=50000"
+    filters = (
+        "q=Engineer&stage=0.+Draft&salary_min=50000&salary_max=150000&sort=salary_asc"
+    )
+    html_filters = filters.replace("&", "&amp;")
+    detail_path = f"/applications/{application_id}"
 
-    edit_response = client.get(f"/applications/{application_id}/edit?{filters}")
+    detail_response = client.get(f"{detail_path}?{filters}")
+    assert detail_response.status_code == 200
+    assert "Back to applications" in detail_response.text
+    assert f'href="/applications?{html_filters}"' in detail_response.text
+    assert f'href="{detail_path}/edit?{html_filters}"' in detail_response.text
+    assert f'action="{detail_path}/delete?{html_filters}"' in detail_response.text
 
+    edit_response = client.get(f"{detail_path}/edit?{filters}")
     assert edit_response.status_code == 200
-    assert f'href="/applications?{filters.replace("&", "&amp;")}"' in edit_response.text
+    assert f'href="{detail_path}?{html_filters}"' in edit_response.text
 
-    delete_response = client.post(f"/applications/{application_id}/delete?{filters}")
+    delete_response = client.post(f"{detail_path}/delete?{filters}")
 
     assert delete_response.status_code == 302
-    assert delete_response.headers["Location"].endswith(
-        "/applications?q=Engineer&stage=0.+Draft&salary_min=50000"
-    )
+    assert delete_response.headers["Location"] == f"/applications?{filters}"
+    list_response = client.get(delete_response.headers["Location"])
+    assert 'value="0. Draft" selected' in list_response.text
+    assert client.get(detail_path).status_code == 404
     with client.application.app_context():
         assert db.session.get(JobApplication, application_id) is None
+
+
+@pytest.mark.parametrize(("authenticated", "status"), [(False, 302), (True, 404)])
+def test_application_details_require_login_and_ownership(client, authenticated, status):
+    _, application_id = create_application(client)
+    if authenticated:
+        other_user_id, _ = create_application(client)
+        login(client, other_user_id)
+
+    assert client.get(f"/applications/{application_id}").status_code == status
+
+
+def test_delete_confirmation_submits_a_valid_csrf_token(client, monkeypatch):
+    user_id, application_id = create_application(client)
+    login(client, user_id)
+    monkeypatch.setitem(client.application.config, "WTF_CSRF_ENABLED", True)
+    detail_path = f"/applications/{application_id}"
+
+    detail = client.get(detail_path)
+    assert detail.cache_control.no_store
+    delete_form = detail.text.split(f'action="{detail_path}/delete"', 1)[1]
+    token = re.search(
+        r'name="csrf_token" type="hidden" value="([^"]+)"',
+        delete_form.split("</form>", 1)[0],
+    )
+    assert token is not None
+    assert client.post(f"{detail_path}/delete").status_code == 400
+    assert client.get(detail_path).status_code == 200
+    response = client.post(f"{detail_path}/delete", data={"csrf_token": token.group(1)})
+    assert response.status_code == 302
+    assert client.get(detail_path).status_code == 404
 
 
 def test_edit_rejects_application_owned_by_another_user(client):
@@ -463,7 +624,7 @@ def test_edit_rejects_application_owned_by_another_user(client):
 
     assert response.status_code == 404
     with client.application.app_context():
-        application = db.session.get(JobApplication, application_id)
+        application = db.session.get_one(JobApplication, application_id)
         assert application.user_id == owner_id
         assert application.name == "Developer"
 
@@ -488,7 +649,7 @@ def test_delete_rejects_application_owned_by_another_user(client):
 
     assert response.status_code == 404
     with client.application.app_context():
-        application = db.session.get(JobApplication, application_id)
+        application = db.session.get_one(JobApplication, application_id)
         assert application.user_id == owner_id
 
 
@@ -540,7 +701,7 @@ def test_combined_filters_narrow_applications_with_and_semantics(client):
         client, name="Platform Engineer", company="Acme", stage="1. Applied"
     )
     with client.application.app_context():
-        matching = db.session.get(JobApplication, match_id)
+        matching = db.session.get_one(JobApplication, match_id)
         matching.salary_min = 100000
         matching.salary_max = 120000
         db.session.commit()
@@ -553,7 +714,6 @@ def test_combined_filters_narrow_applications_with_and_semantics(client):
     )
 
     assert response.status_code == 200
-    assert f"/applications/{match_id}/edit" in response.text
     assert "1 matching application" in response.text
     assert 'value="platform"' in response.text
     assert 'value="90000"' in response.text
@@ -563,7 +723,7 @@ def test_combined_filters_narrow_applications_with_and_semantics(client):
         in response.text
     )
     assert (
-        f'href="/applications/{match_id}/edit?q=platform&amp;stage=1.+Applied&amp;salary_min=90000&amp;salary_max=130000"'
+        f'href="/applications/{match_id}?q=platform&amp;stage=1.+Applied&amp;salary_min=90000&amp;salary_max=130000"'
         in response.text
     )
 
@@ -627,7 +787,7 @@ def test_successful_create_preserves_list_query_context(client, monkeypatch):
     )
 
 
-def test_successful_edit_preserves_list_query_context(client):
+def test_successful_edit_returns_to_details_with_list_query_context(client):
     user_id, application_id = create_application(client)
     login(client, user_id)
 
@@ -645,8 +805,10 @@ def test_successful_edit_preserves_list_query_context(client):
 
     assert response.status_code == 302
     assert response.headers["Location"] == (
-        "/applications?q=platform&stage=1.+Applied&salary_min=90000&salary_max=130000"
+        f"/applications/{application_id}?q=platform&stage=1.+Applied"
+        "&salary_min=90000&salary_max=130000"
     )
+    assert "Platform Engineer" in client.get(response.headers["Location"]).text
 
 
 def test_search_only_returns_signed_in_users_applications(client):

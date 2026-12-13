@@ -1,3 +1,4 @@
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 from flask import request
@@ -29,8 +30,9 @@ class ApplicationFilters:
     salary_max_input: str
     salary_error: str | None
     selected_sort: str
+    show_archived: bool
     stages: list[str]
-    applications: list[JobApplication]
+    applications: Sequence[JobApplication]
     filter_query: MultiDict
 
 
@@ -50,17 +52,18 @@ def application_filters() -> ApplicationFilters:
         salary_min = salary_max = None
         salary_error = "Minimum salary cannot exceed maximum salary."
 
-    owned_applications = (
-        db.session.execute(db.select(JobApplication).filter_by(user_id=current_user.id))
-        .scalars()
-        .all()
+    context = filter_query()
+    show_archived = "archived" in context
+    stages = db.session.scalars(
+        db.select(JobApplication.stage)
+        .filter_by(user_id=current_user.id, archived=show_archived)
+        .distinct()
     )
-    stages = sorted({application.stage for application in owned_applications})
 
-    query = _application_query(search, selected_stage, salary_min, salary_max)
-    applications = (
-        db.session.execute(query.order_by(*_sort_order(selected_sort))).scalars().all()
+    query = _application_query(
+        search, selected_stage, salary_min, salary_max, archived=show_archived
     )
+    applications = db.session.scalars(query.order_by(*_sort_order(selected_sort))).all()
     return ApplicationFilters(
         search=search,
         selected_stage=selected_stage,
@@ -70,9 +73,10 @@ def application_filters() -> ApplicationFilters:
         salary_max_input=salary_max_input,
         salary_error=salary_error,
         selected_sort=selected_sort,
-        stages=stages,
+        show_archived=show_archived,
+        stages=sorted(stages),
         applications=applications,
-        filter_query=filter_query(),
+        filter_query=context,
     )
 
 
@@ -85,6 +89,8 @@ def filter_query() -> MultiDict:
     selected_sort = request.args.get("sort")
     if selected_sort in SORT_OPTIONS:
         parameters.append(("sort", selected_sort))
+    if request.args.get("archived") == "true":
+        parameters.append(("archived", "true"))
     return MultiDict(parameters)
 
 
@@ -116,16 +122,22 @@ def _application_query(
     selected_stage: str,
     salary_min: int | None,
     salary_max: int | None,
-) -> Select[tuple[JobApplication]]:
-    query = db.select(JobApplication).filter_by(user_id=current_user.id)
+    user_id=None,
+    *,
+    archived: bool | None = None,
+) -> Select[JobApplication]:
+    query = db.select(JobApplication).filter_by(
+        user_id=user_id if user_id is not None else current_user.id
+    )
+    if archived is not None:
+        query = query.filter_by(archived=archived)
     if search:
-        escaped_search = search.strip().replace("%", r"\%").replace("_", r"\_")
-        search_pattern = f"%{escaped_search}%"
+        term = search.strip()
         query = query.filter(
             db.or_(
-                JobApplication.name.ilike(search_pattern, escape="\\"),
-                JobApplication.company.ilike(search_pattern, escape="\\"),
-                JobApplication.description.ilike(search_pattern, escape="\\"),
+                JobApplication.name.icontains(term, autoescape=True),
+                JobApplication.company.icontains(term, autoescape=True),
+                JobApplication.description.icontains(term, autoescape=True),
             )
         )
     if selected_stage:
