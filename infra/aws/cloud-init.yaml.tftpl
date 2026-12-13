@@ -4,6 +4,7 @@ packages:
   - ca-certificates
   - curl
   - docker.io
+  - jq
   - openssh-server
 
 runcmd:
@@ -29,6 +30,10 @@ runcmd:
   - |
     set -eu
     until k0s kubectl get nodes >/dev/null 2>&1; do sleep 5; done
+    install -d -m 700 /root/.kube
+    k0s kubeconfig admin > /root/.kube/config
+    chmod 600 /root/.kube/config
+    export KUBECONFIG=/root/.kube/config
     k0s kubectl create namespace ingress-nginx --dry-run=client -o yaml | k0s kubectl apply -f -
     helm repo add ingress-nginx https://kubernetes.github.io/ingress-nginx
     helm repo update
