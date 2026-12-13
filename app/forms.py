@@ -122,6 +122,15 @@ class DeleteAccountForm(FlaskForm):
     submit = SubmitField("Delete account")
 
 
+class ApiKeyForm(FlaskForm):
+    name = StringField("Key name", validators=[DataRequired(), Length(max=120)])
+    password = PasswordField("Current password", validators=[DataRequired()])
+
+
+class RevokeApiKeyForm(FlaskForm):
+    password = PasswordField("Current password", validators=[DataRequired()])
+
+
 class JobApplicationForm(FlaskForm):
     name = StringField(
         "Position",

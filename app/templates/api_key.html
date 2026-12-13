@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+
+{% block title %}API key{% endblock %}
+
+{% block content %}
+  <h1 class="page-heading">API key</h1>
+  {% if secret %}
+    <p>Copy this key now. You will not be able to see it again.</p>
+    <code>{{ secret }}</code>
+  {% endif %}
+  {% if key %}
+    <dl>
+      <dt>Name</dt><dd>{{ key.name }}</dd>
+      <dt>Key</dt><dd>{{ key.identifier }}…</dd>
+      <dt>Created</dt><dd>{{ key.created_at }}</dd>
+      <dt>Expires</dt><dd>{{ key.expires_at }}</dd>
+      <dt>Last used</dt><dd>{{ key.last_used_at or "Never" }}</dd>
+      <dt>Status</dt><dd>{% if key.revoked_at %}Revoked{% elif key.expires_at.replace(tzinfo=none) <= now %}Expired{% else %}Active{% endif %}</dd>
+    </dl>
+  {% endif %}
+  <form method="post" class="panel panel-spacious" autocomplete="off">
+    {{ form.hidden_tag() }}
+    {{ form.name.label }} {{ form.name(class_="form-control") }}
+    {{ form.password.label }} {{ form.password(class_="form-control", autocomplete="off") }}
+    {% for field in [form.name, form.password] %}
+      {% for error in field.errors %}<p role="alert">{{ error }}</p>{% endfor %}
+    {% endfor %}
+    {% if key and not key.revoked_at %}
+      <p>Replacing this key immediately stops existing integrations.</p>
+      <label><input type="checkbox" name="replace" value="yes" required> Confirm replacement</label>
+    {% endif %}
+    <button class="button button-primary" type="submit">{% if key %}Replace key{% else %}Create key{% endif %}</button>
+  </form>
+  {% if key and not key.revoked_at %}
+    <form method="post" action="{{ url_for('account.revoke_api_key') }}" class="panel panel-spacious" autocomplete="off">
+      {{ revoke_form.hidden_tag() }}
+      <p>Revoking this key immediately stops existing integrations.</p>
+      {{ revoke_form.password.label }} {{ revoke_form.password(class_="form-control", autocomplete="off") }}
+      <button class="button button-danger" type="submit">Revoke key</button>
+    </form>
+  {% endif %}
+{% endblock %}

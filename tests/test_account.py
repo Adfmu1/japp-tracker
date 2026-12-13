@@ -1,9 +1,11 @@
+import re
 import uuid
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
 from app import create_app
-from app.models import JobApplication, User, db
+from app.models import ApiKey, JobApplication, User, db
 
 
 class TestConfig:
@@ -73,6 +75,121 @@ def test_account_page_shows_delete_form(client):
     assert "<details" in response.text
     assert "<summary" in response.text
     assert 'onclick="return confirm(' not in response.text
+
+
+def test_account_links_to_api_key_management(client):
+    user_id = create_user(client)
+    login(client, user_id)
+
+    response = client.get("/account")
+
+    assert 'href="/account/api-key"' in response.text
+    assert client.get("/account/api-key").status_code == 200
+
+
+def test_create_api_key_is_shown_once(client):
+    user_id = create_user(client)
+    login(client, user_id)
+    response = client.post(
+        "/account/api-key",
+        data={"name": "Agent", "password": "correct-password"},
+    )
+    assert response.status_code == 200
+    assert "Copy this key" in response.text
+    secret = re.search(r"japp_[A-Za-z0-9_-]+", response.text).group()
+    later = client.get("/account/api-key")
+    assert secret not in later.text
+    assert "Agent" in later.text
+
+
+def test_replace_key_requires_confirmation_and_password(client):
+    user_id = create_user(client)
+    login(client, user_id)
+    first = client.post(
+        "/account/api-key", data={"name": "First", "password": "correct-password"}
+    )
+    secret = re.search(r"japp_[A-Za-z0-9_-]+", first.text).group()
+    denied = client.post(
+        "/account/api-key",
+        data={"name": "Second", "password": "wrong", "replace": "yes"},
+    )
+    assert "Incorrect password." in denied.text
+    unconfirmed = client.post(
+        "/account/api-key", data={"name": "Second", "password": "correct-password"}
+    )
+    assert "Confirm replacement" in unconfirmed.text
+    replaced = client.post(
+        "/account/api-key",
+        data={"name": "Second", "password": "correct-password", "replace": "yes"},
+    )
+    assert "Copy this key" in replaced.text
+    assert secret not in replaced.text
+    assert "Second" in client.get("/account/api-key").text
+
+
+def test_revoke_key_requires_password(client):
+    user_id = create_user(client)
+    login(client, user_id)
+    client.post(
+        "/account/api-key", data={"name": "Agent", "password": "correct-password"}
+    )
+    wrong = client.post(
+        "/account/api-key/revoke", data={"password": "wrong"}, follow_redirects=True
+    )
+    assert "Incorrect password." in wrong.text
+    assert "Active" in wrong.text
+    revoked = client.post(
+        "/account/api-key/revoke",
+        data={"password": "correct-password"},
+        follow_redirects=True,
+    )
+    assert "Revoked" in revoked.text
+
+
+def test_key_expires_after_90_days_and_is_hashed(client):
+    user_id = create_user(client)
+    login(client, user_id)
+    response = client.post(
+        "/account/api-key", data={"name": "Agent", "password": "correct-password"}
+    )
+    secret = re.search(r"japp_[A-Za-z0-9_-]+", response.text).group()
+    assert response.headers["Cache-Control"] == "no-store"
+    with client.application.app_context():
+        key = db.session.get(ApiKey, user_id)
+        assert key.secret_hash != secret
+        assert key.expires_at - key.created_at == timedelta(days=90)
+        key.expires_at = datetime.now(UTC) - timedelta(seconds=1)
+        db.session.commit()
+    assert "Expired" in client.get("/account/api-key").text
+
+
+def test_delete_account_removes_api_key(client):
+    user_id = create_user(client)
+    login(client, user_id)
+    client.post(
+        "/account/api-key", data={"name": "Agent", "password": "correct-password"}
+    )
+    client.post("/account/delete", data={"password": "correct-password"})
+    with client.application.app_context():
+        assert db.session.get(ApiKey, user_id) is None
+
+
+def test_key_actions_require_csrf():
+    class CsrfConfig(TestConfig):
+        WTF_CSRF_ENABLED = True
+
+    app = create_app(CsrfConfig)
+    with app.app_context():
+        db.create_all()
+        client = app.test_client()
+        user_id = create_user(client)
+        login(client, user_id)
+        for path, data in (
+            ("/account/api-key", {"name": "Agent", "password": "correct-password"}),
+            ("/account/api-key/revoke", {"password": "correct-password"}),
+        ):
+            assert client.post(path, data=data).status_code == 400
+        db.drop_all()
 
 
 def test_delete_account_rejects_incorrect_password(client):

@@ -15,6 +15,7 @@ from .observability import (
     mark_request_failure,
 )
 from .routes.account import bp as account_bp
+from .routes.api import bp as api_bp
 from .routes.applications import bp as applications_bp
 from .routes.auth import bp as auth_bp
 from .routes.main import bp as main_bp
@@ -79,5 +80,6 @@ def create_app(config_object: type[Config] | None = None) -> Flask:
     app.register_blueprint(auth_bp)
     app.register_blueprint(account_bp)
     app.register_blueprint(applications_bp)
+    app.register_blueprint(api_bp)
 
     return app

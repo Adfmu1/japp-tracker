@@ -116,8 +116,11 @@ def _application_query(
     selected_stage: str,
     salary_min: int | None,
     salary_max: int | None,
+    user_id=None,
 ) -> Select[tuple[JobApplication]]:
-    query = db.select(JobApplication).filter_by(user_id=current_user.id)
+    query = db.select(JobApplication).filter_by(
+        user_id=user_id if user_id is not None else current_user.id
+    )
     if search:
         escaped_search = search.strip().replace("%", r"\%").replace("_", r"\_")
         search_pattern = f"%{escaped_search}%"
