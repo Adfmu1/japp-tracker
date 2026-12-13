@@ -1,4 +1,5 @@
 import uuid
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
@@ -73,6 +74,123 @@ def test_applications_include_edit_link(client):
     assert response.status_code == 200
     assert f"/applications/{application_id}/edit" in response.text
     assert f"/applications/{application_id}/delete" not in response.text
+
+
+@pytest.mark.parametrize(
+    ("sort", "expected_order"),
+    [
+        ("salary_desc", ["Earlier update", "Oldest created", "Recently updated"]),
+        ("salary_asc", ["Oldest created", "Earlier update", "Recently updated"]),
+        ("updated_desc", ["Recently updated", "Oldest created", "Earlier update"]),
+        ("updated_asc", ["Earlier update", "Oldest created", "Recently updated"]),
+        ("created_desc", ["Recently updated", "Earlier update", "Oldest created"]),
+        ("created_asc", ["Oldest created", "Earlier update", "Recently updated"]),
+    ],
+)
+def test_applications_sort_options(client, sort, expected_order):
+    user_id, oldest_id = create_application(client, name="Oldest created")
+    _, earlier_id = create_application(client, owner_id=user_id, name="Earlier update")
+    _, recent_id = create_application(client, owner_id=user_id, name="Recently updated")
+    base_time = datetime(2026, 1, 1, tzinfo=UTC)
+    with client.application.app_context():
+        db.session.get(JobApplication, oldest_id).salary_min = 50000
+        db.session.get(JobApplication, earlier_id).salary_min = 150000
+        for application_id, created_days_ago, updated_days_ago in (
+            (oldest_id, 3, 2),
+            (earlier_id, 2, 3),
+            (recent_id, 1, 1),
+        ):
+            application = db.session.get(JobApplication, application_id)
+            application.created_at = base_time - timedelta(days=created_days_ago)
+            application.updated_at = base_time - timedelta(days=updated_days_ago)
+        db.session.commit()
+    login(client, user_id)
+
+    response = client.get(f"/applications?sort={sort}")
+
+    assert response.status_code == 200
+    positions = [response.text.index(name) for name in expected_order]
+    assert positions == sorted(positions)
+    assert f'value="{sort}" selected' in response.text
+
+
+def test_applications_default_to_newest_created_first(client):
+    user_id, oldest_id = create_application(client, name="Oldest")
+    _, newest_id = create_application(client, owner_id=user_id, name="Newest")
+    with client.application.app_context():
+        db.session.get(JobApplication, oldest_id).created_at = datetime(
+            2026, 1, 1, tzinfo=UTC
+        )
+        db.session.get(JobApplication, newest_id).created_at = datetime(
+            2026, 1, 2, tzinfo=UTC
+        )
+        db.session.commit()
+    login(client, user_id)
+
+    response = client.get("/applications")
+
+    assert response.text.index("Newest") < response.text.index("Oldest")
+    assert 'value="created_desc" selected' in response.text
+
+
+def test_sort_ties_fall_back_to_newest_created_first(client):
+    user_id, oldest_id = create_application(client, name="Older application")
+    _, newest_id = create_application(
+        client, owner_id=user_id, name="Newer application"
+    )
+    matching_update = datetime(2026, 1, 1, tzinfo=UTC)
+    with client.application.app_context():
+        db.session.get(JobApplication, oldest_id).updated_at = matching_update
+        db.session.get(JobApplication, newest_id).updated_at = matching_update
+        db.session.get(JobApplication, oldest_id).created_at = datetime(
+            2025, 1, 1, tzinfo=UTC
+        )
+        db.session.get(JobApplication, newest_id).created_at = datetime(
+            2025, 1, 2, tzinfo=UTC
+        )
+        db.session.commit()
+    login(client, user_id)
+
+    response = client.get("/applications?sort=updated_desc")
+
+    assert response.text.index("Newer application") < response.text.index(
+        "Older application"
+    )
+
+
+def test_sort_preserves_existing_filters_and_is_carried_to_application_links(client):
+    user_id, application_id = create_application(client)
+    with client.application.app_context():
+        application = db.session.get(JobApplication, application_id)
+        application.salary_min = 75000
+        application.salary_max = 100000
+        db.session.commit()
+    login(client, user_id)
+
+    response = client.get(
+        "/applications?q=Developer&stage=0.%20Draft&salary_min=50000"
+        "&salary_max=150000&sort=salary_asc"
+    )
+
+    assert response.status_code == 200
+    assert 'value="Developer"' in response.text
+    assert 'value="0. Draft" selected' in response.text
+    assert 'value="50000"' in response.text
+    assert 'value="150000"' in response.text
+    edit_link = response.text.split(f"/applications/{application_id}/edit?", 1)[1]
+    assert "q=Developer&amp;stage=0.+Draft&amp;salary_min=50000" in edit_link
+    assert "sort=salary_asc" in edit_link
+
+
+def test_invalid_sort_falls_back_to_default(client):
+    user_id, _ = create_application(client)
+    login(client, user_id)
+
+    response = client.get("/applications?sort=salary_column")
+
+    assert response.status_code == 200
+    assert 'value="created_desc" selected' in response.text
+    assert "salary_column" not in response.text
 
 
 def test_applications_stage_filter_lists_and_filters_owned_stages(client):

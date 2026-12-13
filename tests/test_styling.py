@@ -16,6 +16,14 @@ def test_all_forms_disable_browser_autocomplete():
                 f"{template_path.name} form lacks autocomplete=off: {form_tag}"
             )
 
+        explicit_autocomplete_values = re.findall(
+            r'\bautocomplete=["\']([^"\']+)["\']',
+            template,
+        )
+        assert all(value == "off" for value in explicit_autocomplete_values), (
+            f"{template_path.name} has an explicit autocomplete value other than off"
+        )
+
 
 def test_base_template_loads_built_stylesheet():
     app = create_app()
@@ -79,6 +87,11 @@ def test_about_page_centers_description_and_shows_secure_github_link():
     ) in " ".join(html.split())
     assert 'href="https://github.com/adfmu1"' in html
     assert re.search(r'target="_blank"\s+rel="noopener noreferrer"', html)
+    assert re.search(
+        r'<a\b[^>]*class="[^"]*\bunderline\b[^"]*\bdecoration-fuchsia-700\b[^"]*"[^>]*>'
+        r"GitHub profile</a>",
+        html,
+    )
 
 
 def test_base_template_uses_logo_as_favicon_and_left_aligned_brand():
