@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+
+{% block title %}{{ application.name }} · Application details{% endblock %}
+
+{% block content %}
+  {% set query = filter_query.to_dict() %}
+  <div class="mb-6">
+    <a class="button button-quiet" href="{{ url_for('applications.index', **query) }}">Back to applications</a>
+  </div>
+
+  <div class="application-edit-layout application-edit-layout-edit">
+    <article class="panel panel-spacious min-w-0" aria-labelledby="application-heading">
+      <div class="flex flex-wrap items-start justify-between gap-3">
+        <div class="min-w-0">
+          <p class="eyebrow">Application details</p>
+          <h1 class="page-heading mt-2 break-words" id="application-heading">{{ application.name }}</h1>
+          <p class="mt-2 break-words font-medium text-muted">{{ application.company }}</p>
+        </div>
+        <span class="stage-pill">{{ application.stage }}</span>
+      </div>
+      <h2 class="field-label mt-5">Description</h2>
+      <p class="mt-1 whitespace-pre-line break-words leading-6 text-muted">{{ application.description or "No description provided." }}</p>
+      {% include "_application_metadata.html" %}
+      <div class="mt-5 flex flex-wrap items-center gap-3 border-t border-line pt-4">
+        <a class="button button-primary" href="{{ url_for('applications.edit', application_id=application.id, **query) }}">Edit application</a>
+        <form class="flex flex-wrap items-center gap-2" method="post" data-archive-form
+              action="{{ url_for('applications.archive', application_id=application.id, **query) }}" autocomplete="off">
+          {{ archive_form.hidden_tag() }}
+          <label class="button button-quiet">
+            {{ archive_form.archived(value="true") }}
+            {{ archive_form.archived.label.text }}
+          </label>
+          <button class="button button-quiet" type="submit">Save archive status</button>
+        </form>
+      </div>
+    </article>
+
+    <section class="panel danger-panel panel-spacious self-start" aria-labelledby="delete-application-heading">
+      <h2 class="section-title" id="delete-application-heading">Delete application</h2>
+      <p class="mt-2 text-sm leading-6 text-muted">This permanently deletes this job application. This cannot be undone.</p>
+      <details class="delete-disclosure mt-5">
+        <summary class="button button-danger">Continue to application deletion</summary>
+        <form class="mt-5 border-t border-coral/30 pt-5" method="post" action="{{ url_for('applications.delete', application_id=application.id, **query) }}" autocomplete="off">
+          {{ delete_form.hidden_tag() }}
+          <p class="mb-4 text-sm text-muted">Confirm this permanent action.</p>
+          <button class="button button-danger" type="submit">Confirm deletion</button>
+        </form>
+      </details>
+    </section>
+  </div>
+  <script src="{{ url_for('static', filename='js/application-archive.js') }}" defer></script>
+{% endblock %}

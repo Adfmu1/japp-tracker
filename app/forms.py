@@ -172,5 +172,9 @@ class JobApplicationForm(FlaskForm):
             )
 
 
+class ArchiveApplicationForm(FlaskForm):
+    archived = BooleanField("Archived")
+
+
 class DeleteApplicationForm(FlaskForm):
     pass

@@ -1,0 +1,26 @@
+<dl class="application-meta mt-5 grid grid-cols-3 gap-3 border-t border-line pt-4">
+  <div>
+    <dt class="field-label">Salary range</dt>
+    <dd class="mt-1 break-words text-sm">
+      {% if application.salary_min is none and application.salary_max is none %}
+        Not specified
+      {% elif application.salary_max is none %}
+        From ${{ application.salary_min }}
+      {% elif application.salary_min is none %}
+        Up to ${{ application.salary_max }}
+      {% else %}
+        ${{ application.salary_min }} – ${{ application.salary_max }}
+      {% endif %}
+    </dd>
+  </div>
+  {% set created_date = application.created_at.strftime("%Y-%m-%d") %}
+  {% set updated_date = application.updated_at.strftime("%Y-%m-%d") %}
+  <div>
+    <dt class="field-label">Created</dt>
+    <dd class="mt-1 text-sm"><time datetime="{{ created_date }}">{{ created_date }}</time></dd>
+  </div>
+  <div>
+    <dt class="field-label">Last updated</dt>
+    <dd class="mt-1 text-sm"><time datetime="{{ updated_date }}">{{ updated_date }}</time></dd>
+  </div>
+</dl>

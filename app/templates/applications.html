@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 
 {% block content %}
+  {% set clear_filters_url = url_for('applications.index', archived='true') if show_archived else url_for('applications.index') %}
   <div class="mb-6 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
     <div>
       <p class="eyebrow">Your job search</p>
@@ -20,6 +21,9 @@
         <label class="field-label" for="stage">Stage</label>
         <select class="form-control" id="stage" name="stage">
           <option value="">All stages</option>
+          {% if selected_stage and selected_stage not in stages %}
+            <option value="{{ selected_stage }}" selected>{{ selected_stage }}</option>
+          {% endif %}
           {% for stage in stages %}
             <option value="{{ stage }}"{% if stage == selected_stage %} selected{% endif %}>{{ stage }}</option>
           {% endfor %}
@@ -46,12 +50,16 @@
       </div>
     </div>
     <div class="mt-4 flex flex-wrap items-center gap-3">
-      <button class="button button-primary" type="submit">Apply filters</button>
-      <a class="button button-quiet" href="{{ url_for('applications.index') }}">Clear filters</a>
+      <button class="button button-primary" type="submit" name="archived" value="{{ 'true' if show_archived else 'false' }}">Apply filters</button>
+      <a class="button button-quiet" href="{{ clear_filters_url }}">Clear filters</a>
+      <button class="button button-quiet" type="submit" name="archived" value="{{ 'false' if show_archived else 'true' }}">
+        {{ "Show unarchived" if show_archived else "Show archived" }}
+      </button>
     </div>
   </form>
 
   <div class="mb-4 mt-6 flex flex-wrap items-center justify-between gap-2">
+    <h2 class="section-title">{{ "Archived applications" if show_archived else "Unarchived applications" }}</h2>
     <p class="text-sm font-medium text-muted" role="status" aria-live="polite">
       {% if search_active and not selected_stage and not salary_min_input and not salary_max_input %}
         {{ result_count }} application{% if result_count != 1 %}s{% endif %} found
@@ -73,21 +81,24 @@
         {% if search_active and selected_stage %}
           <h2 class="section-title">No applications match your search and stage.</h2>
           <p class="mt-2 text-muted">Try a different search or stage.</p>
-          <a class="button button-secondary mt-5" href="{{ url_for('applications.index') }}">Clear filters</a>
+          <a class="button button-secondary mt-5" href="{{ clear_filters_url }}">Clear filters</a>
         {% elif search_active %}
           <h2 class="section-title">No applications match your search.</h2>
           <p class="mt-2 text-muted">Try another term or clear your search.</p>
-          <a class="button button-secondary mt-5" href="{{ url_for('applications.index') }}">Clear search</a>
+          <a class="button button-secondary mt-5" href="{{ clear_filters_url }}">Clear search</a>
         {% elif selected_stage %}
           <h2 class="section-title">No applications match this stage.</h2>
-          <a class="button button-secondary mt-5" href="{{ url_for('applications.index') }}">Clear stage filter</a>
+          <a class="button button-secondary mt-5" href="{{ clear_filters_url }}">Clear stage filter</a>
         {% elif salary_min_input or salary_max_input %}
           <h2 class="section-title">No applications match these filters.</h2>
-          <a class="button button-secondary mt-5" href="{{ url_for('applications.index') }}">Clear filters</a>
+          <a class="button button-secondary mt-5" href="{{ clear_filters_url }}">Clear filters</a>
+        {% elif show_archived %}
+          <h2 class="section-title">No archived applications.</h2>
+          <p class="mt-2 text-muted">Archive an application from its details page to see it here.</p>
         {% else %}
-          <h2 class="section-title">Your list starts here</h2>
-          <p class="mt-2 text-muted">Add your first application to keep the details and next steps together.</p>
-          <a class="button button-primary mt-5" href="{{ url_for('applications.create') }}">Add your first application</a>
+          <h2 class="section-title">No unarchived applications.</h2>
+          <p class="mt-2 text-muted">Add an application or switch to Archived to see applications you’ve set aside.</p>
+          <a class="button button-primary mt-5" href="{{ url_for('applications.create') }}">Add application</a>
         {% endif %}
       </div>
     {% endfor %}

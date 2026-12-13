@@ -292,6 +292,99 @@
     gap: 1.25rem;
   }
 
+  .api-key-layout,
+  .api-key-actions {
+    display: grid;
+    align-content: start;
+    gap: 1.25rem;
+  }
+
+  .api-key-detail {
+    padding-block: 0.9rem;
+  }
+
+  .api-key-detail:first-child {
+    padding-top: 0;
+  }
+
+  .api-key-detail:last-child {
+    padding-bottom: 0;
+  }
+
+  .api-key-status {
+    display: inline-flex;
+    min-height: 1.8rem;
+    align-items: center;
+    border: 1px solid #b7d1bd;
+    border-radius: 999px;
+    padding: 0.15rem 0.65rem;
+    color: #1d593d;
+    background: #eaf4e9;
+    font-size: 0.8rem;
+    font-weight: 700;
+  }
+
+  .api-key-status-inactive {
+    border-color: #e6b8ad;
+    color: #842e24;
+    background: var(--color-coral-pale);
+  }
+
+  .api-key-secret {
+    display: grid;
+    gap: 1rem;
+    border: 1px solid #b7d1bd;
+    border-radius: 1rem;
+    padding: clamp(1.15rem, 4vw, 2rem);
+    background: #edf6ed;
+    box-shadow: 0 8px 24px rgb(25 53 45 / 4%);
+  }
+
+  .api-key-secret-value {
+    display: block;
+    overflow-wrap: anywhere;
+    border: 1px solid #b7d1bd;
+    border-radius: 0.7rem;
+    padding: 1rem;
+    color: var(--color-ink);
+    background: var(--color-paper);
+    font-size: 0.9rem;
+  }
+
+  .api-key-form-field {
+    margin-top: 1rem;
+    border: 1px solid var(--color-line);
+    border-radius: 0.85rem;
+    padding: 1rem;
+    background: #faf9f4;
+  }
+
+  .api-key-confirm {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.65rem;
+    margin-top: 1rem;
+    border: 1px solid #ecc8be;
+    border-radius: 0.85rem;
+    padding: 1rem;
+    color: #842e24;
+    background: #fffaf7;
+  }
+
+  .api-key-confirm input {
+    width: 1.1rem;
+    height: 1.1rem;
+    flex: none;
+    margin-top: 0.15rem;
+    accent-color: var(--color-coral);
+  }
+
+  .api-key-confirm label {
+    font-size: 0.9rem;
+    font-weight: 650;
+    line-height: 1.45;
+  }
+
   .application-edit-layout {
     display: grid;
     gap: 1.25rem;
@@ -431,6 +524,11 @@
     padding: clamp(1rem, 3vw, 1.4rem);
   }
 
+  .application-card-archived {
+    background: #eeefed;
+    border-color: #d7dad6;
+  }
+
   .stage-pill {
     max-width: 100%;
     border: 1px solid #b7d1bd;
@@ -494,6 +592,15 @@
     .account-layout {
       grid-template-columns: minmax(0, 1.25fr) minmax(17rem, 0.75fr);
       align-items: start;
+    }
+
+    .api-key-layout {
+      grid-template-columns: minmax(0, 1fr) minmax(20rem, 1fr);
+      align-items: start;
+    }
+
+    .api-key-intro {
+      grid-column: 1 / -1;
     }
   }
 }

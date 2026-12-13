@@ -62,7 +62,9 @@ def test_key_lists_only_owners_applications(client):
     response = client.post(
         "/account/api-key", data={"name": "Agent", "password": "correct-password"}
     )
-    secret = re.search(r"japp_[A-Za-z0-9_-]+", response.text).group()
+    match = re.search(r"japp_[A-Za-z0-9_-]{30,}", response.text)
+    assert match is not None
+    secret = match.group()
     result = client.get(
         "/api/v1/applications", headers={"Authorization": f"Bearer {secret}"}
     )
@@ -101,7 +103,7 @@ def test_key_lists_only_owners_applications(client):
         == 401
     )
     with client.application.app_context():
-        key = db.session.get(ApiKey, uuid.UUID(user_id))
+        key = db.session.get_one(ApiKey, uuid.UUID(user_id))
         original_expiry = key.expires_at
         key.expires_at = datetime.now(UTC) - timedelta(seconds=1)
         db.session.commit()
@@ -112,7 +114,7 @@ def test_key_lists_only_owners_applications(client):
         == 401
     )
     with client.application.app_context():
-        key = db.session.get(ApiKey, uuid.UUID(user_id))
+        key = db.session.get_one(ApiKey, uuid.UUID(user_id))
         key.expires_at = original_expiry
         db.session.commit()
     assert (
@@ -187,7 +189,9 @@ def test_valid_key_has_shared_limit_across_read_endpoints():
         response = client.post(
             "/account/api-key", data={"name": "Agent", "password": "correct-password"}
         )
-        secret = re.search(r"japp_[A-Za-z0-9_-]+", response.text).group()
+        match = re.search(r"japp_[A-Za-z0-9_-]{30,}", response.text)
+        assert match is not None
+        secret = match.group()
         headers = {"Authorization": f"Bearer {secret}"}
         for _ in range(60):
             assert (

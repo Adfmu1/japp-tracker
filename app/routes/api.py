@@ -26,6 +26,11 @@ def error(message, status):
     return jsonify(error={"message": message}), status
 
 
+@bp.errorhandler(413)
+def request_too_large(_error):
+    return error("Request body is too large.", 413)
+
+
 def limited(bucket, identifier):
     if not current_app.config.get("RATELIMIT_ENABLED", True):
         return False
@@ -78,6 +83,7 @@ def serialize(application):
         "salary_min": application.salary_min,
         "salary_max": application.salary_max,
         "stage": application.stage,
+        "archived": application.archived,
         "created_at": application.created_at.isoformat(),
         "updated_at": application.updated_at.isoformat(),
     }
@@ -90,14 +96,20 @@ APPLICATION_FIELDS = (
     "salary_min",
     "salary_max",
     "stage",
+    "archived",
 )
 
 
-def validated_application(data, item=None):
+def validated_application(data: object, item: JobApplication | None = None):
     if not isinstance(data, dict) or set(data) - set(APPLICATION_FIELDS):
         return None
     for field, value in data.items():
-        if field in ("salary_min", "salary_max"):
+        if isinstance(value, str) and "\0" in value:
+            return None
+        if field == "archived":
+            if not isinstance(value, bool):
+                return None
+        elif field in ("salary_min", "salary_max"):
             if value is not None and (
                 not isinstance(value, int) or isinstance(value, bool)
             ):
@@ -110,24 +122,33 @@ def validated_application(data, item=None):
     if item is None:
         values["stage"] = "0. Draft"
         values["description"] = ""
+        values["archived"] = False
     values.update(data)
     form = JobApplicationForm(
         formdata=MultiDict(
             (field, "" if value is None else str(value))
             for field, value in values.items()
+            if field != "archived"
         ),
         meta={"csrf": False},
     )
     if not form.validate():
         return None
-    return {
-        "name": form.name.data.strip(),
-        "company": form.company.data.strip(),
+    name, company, stage = form.name.data, form.company.data, form.stage.data
+    if name is None or company is None or stage is None:
+        return None
+    normalized = {
+        "name": name.strip(),
+        "company": company.strip(),
         "description": (form.description.data or "").strip(),
         "salary_min": form.salary_min.data,
         "salary_max": form.salary_max.data,
-        "stage": form.stage.data.strip(),
+        "stage": stage.strip(),
+        "archived": values["archived"],
     }
+    if item is not None:
+        return {field: normalized[field] for field in data}
+    return normalized
 
 
 @bp.post("/applications")
@@ -154,6 +175,9 @@ def applications():
         return error("Invalid pagination.", 400)
     if page < 1 or not 1 <= per_page <= 100:
         return error("Invalid pagination.", 400)
+    archived_filter = request.args.get("archived")
+    if archived_filter not in (None, "true", "false"):
+        return error("Archived must be true or false.", 400)
     minimum, min_error = _salary_filter(request.args.get("salary_min", ""), "minimum")
     maximum, max_error = _salary_filter(request.args.get("salary_max", ""), "maximum")
     if (
@@ -171,6 +195,7 @@ def applications():
         minimum,
         maximum,
         g.api_user_id,
+        archived=None if archived_filter is None else archived_filter == "true",
     )
     total = db.session.scalar(db.select(func.count()).select_from(query.subquery()))
     items = db.session.scalars(
@@ -203,12 +228,11 @@ def update_application(application_id: uuid.UUID):
     item = owned_application(application_id)
     if item is None:
         return error("Not found.", 404)
-    data = request.get_json(silent=True)
-    values = validated_application(data, item)
+    values = validated_application(request.get_json(silent=True), item)
     if values is None:
         return error("Invalid application data.", 400)
-    for field in data:
-        setattr(item, field, values[field])
+    for field, value in values.items():
+        setattr(item, field, value)
     db.session.commit()
     return jsonify(data=serialize(item))
 
