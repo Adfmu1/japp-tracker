@@ -14,8 +14,15 @@ from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from werkzeug.wrappers import Response
 
 from ..application_filters import application_filters, filter_query
+from ..application_lifecycle import (
+    archive_application,
+    create_application,
+    delete_application,
+    get_owned_application,
+    update_application,
+)
 from ..forms import ArchiveApplicationForm, DeleteApplicationForm, JobApplicationForm
-from ..models import JobApplication, db
+from ..models import JobApplication
 from ..observability import mark_request_failure
 
 bp = Blueprint("applications", __name__)
@@ -60,20 +67,19 @@ def create() -> str | Response:
         and company is not None
         and stage is not None
     ):
-        application = JobApplication(
-            user_id=current_user.id,
-            name=name.strip(),
-            company=company.strip(),
-            description=(form.description.data or "").strip(),
-            salary_min=form.salary_min.data,
-            salary_max=form.salary_max.data,
-            stage=stage.strip(),
-        )
-        db.session.add(application)
         try:
-            db.session.commit()
+            create_application(
+                current_user.id,
+                {
+                    "name": name,
+                    "company": company,
+                    "description": form.description.data or "",
+                    "salary_min": form.salary_min.data,
+                    "salary_max": form.salary_max.data,
+                    "stage": stage,
+                },
+            )
         except IntegrityError as error:
-            db.session.rollback()
             mark_request_failure(
                 "application_create_failed",
                 exception_type=type(error).__name__,
@@ -92,12 +98,7 @@ def create() -> str | Response:
 
 
 def _get_owned_application(application_id: uuid.UUID) -> JobApplication:
-    application = db.session.execute(
-        db.select(JobApplication).filter_by(
-            id=application_id,
-            user_id=current_user.id,
-        )
-    ).scalar_one_or_none()
+    application = get_owned_application(current_user.id, application_id)
     if application is None:
         abort(404)
     return application
@@ -123,18 +124,16 @@ def detail(application_id: uuid.UUID) -> Response:
 @bp.post("/applications/<uuid:application_id>/archive")
 @login_required
 def archive(application_id: uuid.UUID) -> Response:
-    application = _get_owned_application(application_id)
+    _get_owned_application(application_id)
     form = ArchiveApplicationForm()
     checkbox_values = form.archived.raw_data or []
     if not form.validate_on_submit() or checkbox_values not in ([], ["true"]):
         abort(400)
 
     archived = bool(form.archived.data)
-    application.archived = archived
     try:
-        db.session.commit()
+        archive_application(current_user.id, application_id, archived)
     except SQLAlchemyError as error:
-        db.session.rollback()
         mark_request_failure(
             "application_archive_failed", exception_type=type(error).__name__
         )
@@ -169,16 +168,21 @@ def edit(application_id: uuid.UUID) -> str | Response:
         and company is not None
         and stage is not None
     ):
-        application.name = name.strip()
-        application.company = company.strip()
-        application.description = (form.description.data or "").strip()
-        application.salary_min = form.salary_min.data
-        application.salary_max = form.salary_max.data
-        application.stage = stage.strip()
         try:
-            db.session.commit()
+            update_application(
+                current_user.id,
+                application_id,
+                {
+                    "name": name,
+                    "company": company,
+                    "description": form.description.data or "",
+                    "salary_min": form.salary_min.data,
+                    "salary_max": form.salary_max.data,
+                    "stage": stage,
+                },
+                partial=False,
+            )
         except IntegrityError as error:
-            db.session.rollback()
             mark_request_failure(
                 "application_update_failed",
                 exception_type=type(error).__name__,
@@ -199,12 +203,10 @@ def edit(application_id: uuid.UUID) -> str | Response:
 @bp.post("/applications/<uuid:application_id>/delete")
 @login_required
 def delete(application_id: uuid.UUID) -> Response:
-    application = _get_owned_application(application_id)
-    db.session.delete(application)
+    _get_owned_application(application_id)
     try:
-        db.session.commit()
+        delete_application(current_user.id, application_id)
     except IntegrityError as error:
-        db.session.rollback()
         mark_request_failure(
             "application_delete_failed",
             exception_type=type(error).__name__,

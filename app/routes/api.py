@@ -6,8 +6,8 @@ from flask import Blueprint, current_app, g, jsonify, request, url_for
 from flask_limiter.util import get_remote_address
 from limits import parse
 from sqlalchemy import func
-from werkzeug.datastructures import MultiDict
 
+from .. import application_lifecycle
 from ..application_filters import (
     DEFAULT_SORT,
     SORT_OPTIONS,
@@ -16,7 +16,6 @@ from ..application_filters import (
     _sort_order,
 )
 from ..extensions import limiter
-from ..forms import JobApplicationForm
 from ..models import ApiKey, JobApplication, db
 
 bp = Blueprint("api", __name__, url_prefix="/api/v1")
@@ -89,76 +88,14 @@ def serialize(application):
     }
 
 
-APPLICATION_FIELDS = (
-    "name",
-    "company",
-    "description",
-    "salary_min",
-    "salary_max",
-    "stage",
-    "archived",
-)
-
-
-def validated_application(data: object, item: JobApplication | None = None):
-    if not isinstance(data, dict) or set(data) - set(APPLICATION_FIELDS):
-        return None
-    for field, value in data.items():
-        if isinstance(value, str) and "\0" in value:
-            return None
-        if field == "archived":
-            if not isinstance(value, bool):
-                return None
-        elif field in ("salary_min", "salary_max"):
-            if value is not None and (
-                not isinstance(value, int) or isinstance(value, bool)
-            ):
-                return None
-        elif value is not None and not isinstance(value, str):
-            return None
-    values = {
-        field: getattr(item, field) if item else None for field in APPLICATION_FIELDS
-    }
-    if item is None:
-        values["stage"] = "0. Draft"
-        values["description"] = ""
-        values["archived"] = False
-    values.update(data)
-    form = JobApplicationForm(
-        formdata=MultiDict(
-            (field, "" if value is None else str(value))
-            for field, value in values.items()
-            if field != "archived"
-        ),
-        meta={"csrf": False},
-    )
-    if not form.validate():
-        return None
-    name, company, stage = form.name.data, form.company.data, form.stage.data
-    if name is None or company is None or stage is None:
-        return None
-    normalized = {
-        "name": name.strip(),
-        "company": company.strip(),
-        "description": (form.description.data or "").strip(),
-        "salary_min": form.salary_min.data,
-        "salary_max": form.salary_max.data,
-        "stage": stage.strip(),
-        "archived": values["archived"],
-    }
-    if item is not None:
-        return {field: normalized[field] for field in data}
-    return normalized
-
-
 @bp.post("/applications")
 def create_application():
-    values = validated_application(request.get_json(silent=True))
-    if values is None:
+    try:
+        item = application_lifecycle.create_application(
+            g.api_user_id, request.get_json(silent=True)
+        )
+    except application_lifecycle.InvalidApplication:
         return error("Invalid application data.", 400)
-    item = JobApplication(id=uuid.uuid4(), user_id=g.api_user_id, **values)
-    db.session.add(item)
-    db.session.commit()
     return (
         jsonify(data=serialize(item)),
         201,
@@ -211,37 +148,36 @@ def applications():
 
 @bp.get("/applications/<uuid:application_id>")
 def application(application_id: uuid.UUID):
-    item = owned_application(application_id)
+    item = application_lifecycle.get_owned_application(g.api_user_id, application_id)
     if item is None:
         return error("Not found.", 404)
     return jsonify(data=serialize(item))
 
 
 def owned_application(application_id):
-    return db.session.execute(
-        db.select(JobApplication).filter_by(id=application_id, user_id=g.api_user_id)
-    ).scalar_one_or_none()
+    return application_lifecycle.get_owned_application(g.api_user_id, application_id)
 
 
 @bp.patch("/applications/<uuid:application_id>")
 def update_application(application_id: uuid.UUID):
-    item = owned_application(application_id)
-    if item is None:
+    try:
+        item = application_lifecycle.update_application(
+            g.api_user_id,
+            application_id,
+            request.get_json(silent=True),
+            partial=True,
+        )
+    except application_lifecycle.ApplicationNotFound:
         return error("Not found.", 404)
-    values = validated_application(request.get_json(silent=True), item)
-    if values is None:
+    except application_lifecycle.InvalidApplication:
         return error("Invalid application data.", 400)
-    for field, value in values.items():
-        setattr(item, field, value)
-    db.session.commit()
     return jsonify(data=serialize(item))
 
 
 @bp.delete("/applications/<uuid:application_id>")
 def delete_application(application_id: uuid.UUID):
-    item = owned_application(application_id)
-    if item is None:
+    try:
+        application_lifecycle.delete_application(g.api_user_id, application_id)
+    except application_lifecycle.ApplicationNotFound:
         return error("Not found.", 404)
-    db.session.delete(item)
-    db.session.commit()
     return "", 204
