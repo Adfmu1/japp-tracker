@@ -17,12 +17,12 @@ KEY_PATH="$(terraform -chdir="$TF_DIR" output -raw ssh_private_key_path)"
 PUBLIC_IP="$(terraform -chdir="$TF_DIR" output -raw public_ip)"
 SSH=(ssh -i "$KEY_PATH" -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new "ubuntu@$PUBLIC_IP")
 
-if ! PREVIOUS_IMAGE="$("${SSH[@]}" \
+if ! deployed_image="$("${SSH[@]}" \
   "sudo k0s kubectl -n japp get deployment japp --ignore-not-found -o jsonpath='{.spec.template.spec.containers[?(@.name==\"app\")].image}'")"; then
   printf 'Unable to inspect the japp Deployment. Check SSH and Kubernetes access before retrying.\n' >&2
   exit 1
 fi
-if [[ -z "$PREVIOUS_IMAGE" ]]; then
+if [[ -z "$deployed_image" ]]; then
   printf 'No deployed japp app image found. See "Prepare a fresh cluster" in README.md before running a release.\n' >&2
   exit 1
 fi
@@ -126,6 +126,13 @@ restore_previous_image() {
   fi
   return 1
 }
+
+if ! PREVIOUS_IMAGE="$("${SSH[@]}" \
+  "sudo k0s kubectl -n japp get deployment japp -o jsonpath='{.spec.template.spec.containers[?(@.name==\"app\")].image}'")" ||
+  [[ -z "$PREVIOUS_IMAGE" ]]; then
+  printf 'Unable to determine deployed application image for rollback. Review the completed migration job before retrying.\n' >&2
+  exit 1
+fi
 
 if ! "${SSH[@]}" 'sudo k0s kubectl apply -k /tmp/japp-tracker/k8s/aws'; then
   restore_previous_image

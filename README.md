@@ -158,14 +158,15 @@ starting.
    node=(ssh -i "$key_path" -o IdentitiesOnly=yes "ubuntu@$public_ip")
    docker build --platform linux/amd64 --tag japp-tracker:aws .
    docker save japp-tracker:aws | "${node[@]}" 'sudo k0s ctr images import -'
-   tar -cf - k8s/base k8s/aws | "${node[@]}" \
-     'sudo mkdir -p /tmp/japp-tracker && sudo tar -xf - -C /tmp/japp-tracker'
+   staging_dir="$("${node[@]}" 'mktemp -d /tmp/japp-bootstrap.XXXXXXXX')"
+   tar -cf - k8s/base k8s/aws | "${node[@]}" "tar -xf - -C '$staging_dir'"
+   printf 'Manifest directory on the node: %s\n' "$staging_dir"
    ```
 
 2. On the node, create the namespace and migration configuration:
 
    ```bash
-   cd /tmp/japp-tracker
+   cd /tmp/japp-bootstrap.REPLACE_WITH_PRINTED_SUFFIX
    sudo k0s kubectl apply -f k8s/base/namespace.yaml -f k8s/base/app-config.yaml
    ```
 
@@ -192,11 +193,43 @@ starting.
    sudo k0s kubectl -n japp rollout status deployment/japp --timeout=5m
    ```
 
-   If migration fails or stops for approval, review its logs and database state
-   before continuing.
+   If migration fails, review its logs and database state before continuing. If
+   it stops for a contract revision, get explicit approval before rerunning
+   step 3. In the approved run, insert this pipe stage between `sed` and
+   `kubectl create` so approval applies to the new Job only:
 
-4. Update DuckDNS to the new public IP. Follow [Verify the release](#verify-the-release)
-   and wait for the certificate and both HTTPS checks to succeed.
+   ```bash
+   sudo k0s kubectl set env --local -f - CONTRACT_MIGRATION_APPROVED=true -o yaml
+   ```
+
+4. On the operator machine, provide `DUCKDNS_TOKEN` in the environment and
+   update DuckDNS. Require its `OK` response before continuing:
+
+   ```bash
+   set -e -o pipefail
+   : "${DUCKDNS_TOKEN:?Set DUCKDNS_TOKEN in the environment}"
+   public_ip="$(terraform -chdir=infra/aws output -raw public_ip)"
+   hostname=japp-tracker.duckdns.org
+   response="$(printf '%s' "$DUCKDNS_TOKEN" |
+     curl --fail --silent --show-error --get --data-urlencode 'domains=japp-tracker' \
+       --data-urlencode 'token@-' --data-urlencode "ip=$public_ip" \
+       https://www.duckdns.org/update)"
+   [[ "$response" == OK ]]
+   ```
+
+   Follow [Verify the release](#verify-the-release) and wait for the certificate
+   to show `READY=True`. Confirm DNS resolves to the new IP and verify both
+   endpoints against that node with certificate validation enabled:
+
+   ```bash
+   [[ "$(getent ahostsv4 "$hostname" | awk '{print $1}' | sort -u)" == "$public_ip" ]]
+   for endpoint in healthz readyz; do
+     curl --fail --silent --show-error --resolve "$hostname:443:$public_ip" \
+       "https://$hostname/$endpoint"
+   done
+   ```
+
+   Remove the private manifest directory from the node after verification.
 
 ## Release to an existing deployment
 

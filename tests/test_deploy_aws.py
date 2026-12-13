@@ -41,11 +41,18 @@ esac
 printf 'ssh %s\\n' "$*" >>"$COMMAND_LOG"
 case "$*" in
   *'get deployment japp'*)
+    if [[ "${DEPLOYMENT_LOOKUP_STATUS:-0}" != 0 ]]; then
+      exit "$DEPLOYMENT_LOOKUP_STATUS"
+    fi
     if [[ "${DEPLOYMENT_MISSING:-0}" == 1 ]]; then
       if [[ "$*" != *'--ignore-not-found'* ]]; then
         printf 'Error from server (NotFound): deployment japp not found\\n' >&2
         exit 1
       fi
+      exit 0
+    fi
+    if [[ "$*" == *'--ignore-not-found'* ]]; then
+      printf '%s\\n' "${PREFLIGHT_IMAGE:-japp-tracker:old}"
       exit 0
     fi
     if [[ -f "$IMAGE_CALLS_FILE" ]]; then
@@ -161,16 +168,24 @@ def test_missing_duckdns_token_stops_before_terraform_or_cluster_changes(tmp_pat
     assert commands == []
 
 
-def test_fresh_cluster_requires_bootstrap_before_release_changes(tmp_path):
-    result, commands = _run_deploy(tmp_path, DEPLOYMENT_MISSING="1")
+@pytest.mark.parametrize(
+    ("failure", "message"),
+    [
+        ({"DEPLOYMENT_MISSING": "1"}, "Prepare a fresh cluster"),
+        ({"DEPLOYMENT_LOOKUP_STATUS": "1"}, "Check SSH and Kubernetes access"),
+    ],
+)
+def test_release_preflight_stops_before_credentials_or_changes(
+    tmp_path, failure, message
+):
+    result, commands = _run_deploy(tmp_path, **failure)
 
     assert result.returncode != 0
-    assert "Prepare a fresh cluster" in result.stderr
-    assert any("get deployment japp" in command for command in commands)
-    assert all(
-        command.startswith("terraform ") or "get deployment japp" in command
-        for command in commands
-    )
+    assert message in result.stderr
+    key_lookup, ip_lookup, deployment_lookup = commands
+    assert key_lookup.endswith("output -raw ssh_private_key_path")
+    assert ip_lookup.endswith("output -raw public_ip")
+    assert "get deployment japp" in deployment_lookup
 
 
 def test_release_orders_migration_rollout_dns_and_https_health(tmp_path):
@@ -260,11 +275,24 @@ def test_failed_app_recovery_is_reported(tmp_path):
 
 
 def test_health_failure_restores_old_image_but_still_fails_release(tmp_path):
-    result, commands = _run_deploy(tmp_path, HEALTH_STATUS="1")
+    result, commands = _run_deploy(
+        tmp_path, HEALTH_STATUS="1", PREFLIGHT_IMAGE="japp-tracker:before-migration"
+    )
 
     assert result.returncode != 0
     assert "Previous application image restored and verified" in result.stderr
     assert "set image deployment/japp app=japp-tracker:old" in "\n".join(commands)
+    rollback_lookup = next(
+        index
+        for index, command in enumerate(commands)
+        if "get deployment japp" in command and "--ignore-not-found" not in command
+    )
+    migration_complete = next(
+        index
+        for index, command in enumerate(commands)
+        if "condition=complete" in command
+    )
+    assert migration_complete < rollback_lookup
 
 
 def test_recovery_reports_if_restored_image_does_not_match_previous(tmp_path):
