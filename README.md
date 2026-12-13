@@ -20,6 +20,7 @@ See the [AWS deployment README on `aws-deployment`](https://github.com/Adfmu1/ja
 - Track the company, position, notes, salary range, and application stage.
 - Filter your list by stage and salary range.
 - Manage account details and delete your account.
+- Manage applications from an integration using the [JSON API](#application-api).
 
 ## Tech stack and architecture
 
@@ -75,6 +76,96 @@ npm run build:css
 ```
 
 Use `npm run watch:css` to rebuild while you edit.
+
+## Application API
+
+### Set up an API key
+
+1. Sign in, open **Account → API key**, enter a recognizable name, and confirm with your current password.
+2. Copy the full key when it appears. Japp displays it only once. Store it in your integration's secret manager or inject it as an environment variable. Keep it out of source code, URLs, and logs.
+3. Use your Japp instance's **HTTPS** URL and send the key as `Authorization: Bearer <key>` on every API request. A browser session cookie does not authenticate API requests.
+
+An account has one active key at a time, and each key expires 90 days after it is issued. Replacement requires your current password and explicit confirmation; it invalidates the old key immediately. Revocation also requires your current password and takes effect immediately. Changing your account password does not revoke the key. Deleting your account removes the key and your applications.
+
+### Endpoints
+
+| Method and path | Success | Result |
+|---|---|---|
+| `GET /api/v1/applications` | `200` | List your applications as `{"data": [...], "meta": {"page": 1, "per_page": 20, "total": 0}}`. `total` counts all matches before pagination. |
+| `POST /api/v1/applications` | `201` | Create an application. Returns `{"data": {...}}` and a `Location` header with the new application's path. |
+| `GET /api/v1/applications/{id}` | `200` | Get one of your applications as `{"data": {...}}`. |
+| `PATCH /api/v1/applications/{id}` | `200` | Update only the supplied fields. Returns the updated application as `{"data": {...}}`. |
+| `DELETE /api/v1/applications/{id}` | `204` | Permanently delete the application. The response has no body. |
+
+Send a JSON object with `Content-Type: application/json` for `POST` and `PATCH`. The response also includes the application UUID (`id`) and ISO 8601 timestamps (`created_at`, `updated_at`); those fields are read-only.
+
+| Writable field | Validation |
+|---|---|
+| `name`, `company` | Required on create. Each must be a nonblank string of at most 120 characters. |
+| `description` | Optional text. Omit on create or send `null` to store an empty string. |
+| `salary_min`, `salary_max` | Optional integers from `0` to `2147483647`. Use `null` to clear either bound. If both are set, `salary_max` must be at least `salary_min`. |
+| `stage` | Nonblank string of at most 120 characters. Defaults to `0. Draft` when omitted on create. |
+
+Unknown fields are rejected. A partial update validates the resulting salary range against any bound already stored.
+
+### List filters and pagination
+
+| Parameter | Effect |
+|---|---|
+| `q` | Case-insensitive substring search across name, company, and description. |
+| `stage` | Exact stage match. URL-encode spaces and other special characters. |
+| `salary_min`, `salary_max` | Nonnegative integer bounds. Matches applications whose stored salary range overlaps the requested one. A missing bound is open-ended; applications with no salary information are excluded when filtering by salary. |
+| `sort` | `created_desc` (default), `created_asc`, `updated_desc`, `updated_asc`, `salary_desc`, or `salary_asc`. Salary sorting uses `salary_min` and places missing minimums last. Unsupported values fall back to `created_desc`. |
+| `page`, `per_page` | Pages start at `1`. The default page size is `20`, with an allowed range of `1`–`100`. |
+
+### Errors and limits
+
+API handlers use the JSON error shape `{"error": {"message": "..."}}`. Check the status code and content type before reading the body; Flask or an upstream proxy can return its own error response.
+
+| Status | Meaning |
+|---|---|
+| `400` | Invalid JSON, application fields, salary filter, or pagination. |
+| `401` | Missing, invalid, expired, replaced, or revoked API key. |
+| `404` | The application does not exist or is owned by someone else. |
+| `413` | Request body exceeds Japp's 1 MiB limit. |
+| `429` | Rate limit reached. Valid keys get 60 requests per minute; missing and invalid credentials are limited to 60 attempts per minute per client IP. |
+| `503` | Authentication or rate limiting is temporarily unavailable. |
+
+**Create is not idempotent.** If a `POST` times out or the response is lost, check whether the application was created before trying again. A blind retry can create a duplicate.
+
+### curl examples
+
+Use Bash and curl 8.3 or later. Set `JAPP_URL` to your instance's HTTPS origin. The prompt keeps the key out of shell history, and curl expands it into the header without putting it in the command-line arguments.
+
+```bash
+JAPP_URL='https://japp.example.com'
+read -rs -p 'Japp API key: ' JAPP_API_KEY
+printf '\n'
+export JAPP_API_KEY
+
+japp() {
+  curl --silent --show-error --fail-with-body --proto '=https' \
+    --variable '%JAPP_API_KEY' --expand-header 'Authorization: Bearer {{JAPP_API_KEY}}' \
+    "$@"
+}
+
+# List matching applications.
+japp --get "$JAPP_URL/api/v1/applications" \
+  --data-urlencode 'q=Example' --data-urlencode 'per_page=20'
+
+# Create an application. Copy the UUID from data.id in the response.
+japp --json '{"name":"Systems Engineer","company":"Example","salary_min":90000}' \
+  "$JAPP_URL/api/v1/applications"
+
+read -r -p 'New application ID: ' APPLICATION_ID
+APPLICATION_URL="$JAPP_URL/api/v1/applications/$APPLICATION_ID"
+
+japp "$APPLICATION_URL"
+japp --request PATCH --json '{"stage":"Interview"}' "$APPLICATION_URL"
+japp --request DELETE "$APPLICATION_URL"
+
+unset JAPP_API_KEY
+```
 
 ## Tests and checks
 
