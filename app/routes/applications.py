@@ -38,6 +38,7 @@ def index() -> str:
         salary_min_input=filters.salary_min_input,
         salary_max_input=filters.salary_max_input,
         salary_error=filters.salary_error,
+        selected_sort=filters.selected_sort,
         filter_query=filters.filter_query,
     )
 

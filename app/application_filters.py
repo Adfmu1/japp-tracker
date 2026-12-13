@@ -2,12 +2,21 @@ from dataclasses import dataclass
 
 from flask import request
 from flask_login import current_user
-from sqlalchemy import Select
+from sqlalchemy import Select, case
 from werkzeug.datastructures import MultiDict
 
 from .models import JobApplication, db
 
 FILTER_PARAMETERS = ("q", "stage", "salary_min", "salary_max")
+DEFAULT_SORT = "created_desc"
+SORT_OPTIONS = {
+    "salary_desc": (JobApplication.salary_min.desc(),),
+    "salary_asc": (JobApplication.salary_min.asc(),),
+    "updated_desc": (JobApplication.updated_at.desc(),),
+    "updated_asc": (JobApplication.updated_at.asc(),),
+    "created_desc": (JobApplication.created_at.desc(),),
+    "created_asc": (JobApplication.created_at.asc(),),
+}
 
 
 @dataclass(frozen=True)
@@ -19,6 +28,7 @@ class ApplicationFilters:
     salary_min_input: str
     salary_max_input: str
     salary_error: str | None
+    selected_sort: str
     stages: list[str]
     applications: list[JobApplication]
     filter_query: MultiDict
@@ -29,6 +39,9 @@ def application_filters() -> ApplicationFilters:
     selected_stage = request.args.get("stage", "")
     salary_min_input = request.args.get("salary_min", "")
     salary_max_input = request.args.get("salary_max", "")
+    selected_sort = request.args.get("sort", DEFAULT_SORT)
+    if selected_sort not in SORT_OPTIONS:
+        selected_sort = DEFAULT_SORT
     salary_min, minimum_error = _salary_filter(salary_min_input, "minimum")
     salary_max, maximum_error = _salary_filter(salary_max_input, "maximum")
     salary_error = minimum_error or maximum_error
@@ -46,9 +59,7 @@ def application_filters() -> ApplicationFilters:
 
     query = _application_query(search, selected_stage, salary_min, salary_max)
     applications = (
-        db.session.execute(query.order_by(JobApplication.created_at.desc()))
-        .scalars()
-        .all()
+        db.session.execute(query.order_by(*_sort_order(selected_sort))).scalars().all()
     )
     return ApplicationFilters(
         search=search,
@@ -58,6 +69,7 @@ def application_filters() -> ApplicationFilters:
         salary_min_input=salary_min_input,
         salary_max_input=salary_max_input,
         salary_error=salary_error,
+        selected_sort=selected_sort,
         stages=stages,
         applications=applications,
         filter_query=filter_query(),
@@ -65,11 +77,26 @@ def application_filters() -> ApplicationFilters:
 
 
 def filter_query() -> MultiDict:
-    return MultiDict(
+    parameters = [
         (parameter, value)
         for parameter in FILTER_PARAMETERS
         for value in request.args.getlist(parameter)
-    )
+    ]
+    selected_sort = request.args.get("sort")
+    if selected_sort in SORT_OPTIONS:
+        parameters.append(("sort", selected_sort))
+    return MultiDict(parameters)
+
+
+def _sort_order(sort: str):
+    order = SORT_OPTIONS[sort]
+    if sort.startswith("salary_"):
+        return (
+            case((JobApplication.salary_min.is_(None), 1), else_=0),
+            *order,
+            JobApplication.created_at.desc(),
+        )
+    return (*order, JobApplication.created_at.desc())
 
 
 def _salary_filter(value: str, label: str) -> tuple[int | None, str | None]:

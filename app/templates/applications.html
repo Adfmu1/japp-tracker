@@ -33,6 +33,17 @@
         <label class="field-label" for="salary_max">Maximum salary</label>
         <input class="form-control" id="salary_max" name="salary_max" type="number" min="0" inputmode="numeric" value="{{ salary_max_input }}">
       </div>
+      <div class="form-field">
+        <label class="field-label" for="sort">Sort by</label>
+        <select class="form-control" id="sort" name="sort">
+          <option value="salary_desc"{% if selected_sort == "salary_desc" %} selected{% endif %}>Salary: high to low</option>
+          <option value="salary_asc"{% if selected_sort == "salary_asc" %} selected{% endif %}>Salary: low to high</option>
+          <option value="updated_desc"{% if selected_sort == "updated_desc" %} selected{% endif %}>Last updated: newest</option>
+          <option value="updated_asc"{% if selected_sort == "updated_asc" %} selected{% endif %}>Last updated: oldest</option>
+          <option value="created_desc"{% if selected_sort == "created_desc" %} selected{% endif %}>Created: newest</option>
+          <option value="created_asc"{% if selected_sort == "created_asc" %} selected{% endif %}>Created: oldest</option>
+        </select>
+      </div>
     </div>
     <div class="mt-4 flex flex-wrap items-center gap-3">
       <button class="button button-primary" type="submit">Apply filters</button>
